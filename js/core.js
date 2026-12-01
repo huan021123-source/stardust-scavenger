@@ -665,6 +665,7 @@ function killEnemy(e) {
   e.dead = true;
   run.kills++; W.waveKills++;
   burst(e.x, e.y, e.d.color, (8 + e.r / 3) | 0, 200);
+  if (W.rings.length < 80) W.rings.push({ x: e.x, y: e.y, r: e.r * 0.4, maxR: e.r * 1.7, life: 0.18, max: 0.18, color: '#fff1d6', width: 3 });
   Sfx.play('kill');
   let v = 0;
   if (e.d.noDropScale) v = e.d.drop;

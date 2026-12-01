@@ -226,16 +226,16 @@ export const ITEMS = {
  * 生命 = (hp + hpPer × (波次-1)) × enemyHpMul(波次)；伤害同理
  */
 export const ENEMIES = {
-  crawler:  { name: '爬行虫',   hp: 4,    hpPer: 1.8, dmg: 1, dmgPer: 0.4,  spd: 95,  r: 14, drop: 1,  color: '#8bdc5a', dark: '#3f7a26' },
-  mini:     { name: '幼虫',     hp: 2,    hpPer: 0.8, dmg: 1, dmgPer: 0.3,  spd: 125, r: 9,  drop: 1,  color: '#f48fb1', dark: '#a3456b', dropChance: 0.5 },
-  darter:   { name: '疾行虫',   hp: 3,    hpPer: 1.3, dmg: 1, dmgPer: 0.35, spd: 170, r: 11, drop: 1,  color: '#ffb74d', dark: '#b36b12' },
-  spitter:  { name: '吐酸虫',   hp: 8,    hpPer: 2.5, dmg: 1, dmgPer: 0.4,  spd: 80,  r: 15, drop: 1,  color: '#ba68c8', dark: '#6a2c7a', ai: 'ranged' },
-  brute:    { name: '甲壳兽',   hp: 24,   hpPer: 7.5, dmg: 2, dmgPer: 0.55, spd: 60,  r: 24, drop: 3,  color: '#4db6ac', dark: '#1f6b63', knockRes: 0.6 },
-  charger:  { name: '冲锋犀',   hp: 14,   hpPer: 4.2, dmg: 2, dmgPer: 0.5,  spd: 72,  r: 17, drop: 2,  color: '#ef5350', dark: '#8e1f1d', ai: 'charger', knockRes: 0.3 },
-  splitter: { name: '分裂囊',   hp: 12,   hpPer: 3.2, dmg: 1, dmgPer: 0.4,  spd: 78,  r: 18, drop: 2,  color: '#f06292', dark: '#9c2a55', split: 3 },
-  hive:     { name: '孵化巢',   hp: 55,   hpPer: 13,  dmg: 1, dmgPer: 0.35, spd: 28,  r: 26, drop: 5,  color: '#a1887f', dark: '#5d4037', ai: 'hive', knockRes: 1 },
-  elite:    { name: '重甲虫卫', hp: 600,  hpPer: 60,  dmg: 3, dmgPer: 0.7,  spd: 70,  r: 40, drop: 25, color: '#ffd740', dark: '#a07800', ai: 'elite', knockRes: 1, bar: true, noDropScale: true },
-  queen:    { name: '星屑虫后', hp: 4500, hpPer: 0,   dmg: 5, dmgPer: 0,    spd: 65,  r: 62, drop: 0,  color: '#e040fb', dark: '#6a1b9a', ai: 'boss', knockRes: 1, bar: true },
+  crawler:  { name: '爬行虫',   hp: 4,    hpPer: 1.8, dmg: 1, dmgPer: 0.4,  spd: 95,  r: 14, drop: 1,  color: '#6f9e4c', dark: '#26401b' },
+  mini:     { name: '幼虫',     hp: 2,    hpPer: 0.8, dmg: 1, dmgPer: 0.3,  spd: 125, r: 9,  drop: 1,  color: '#c7708f', dark: '#5a2338', dropChance: 0.5 },
+  darter:   { name: '疾行虫',   hp: 3,    hpPer: 1.3, dmg: 1, dmgPer: 0.35, spd: 170, r: 11, drop: 1,  color: '#c98a45', dark: '#5a3510' },
+  spitter:  { name: '吐酸虫',   hp: 8,    hpPer: 2.5, dmg: 1, dmgPer: 0.4,  spd: 80,  r: 15, drop: 1,  color: '#8f5aa3', dark: '#3a1a48', ai: 'ranged' },
+  brute:    { name: '甲壳兽',   hp: 24,   hpPer: 7.5, dmg: 2, dmgPer: 0.55, spd: 60,  r: 24, drop: 3,  color: '#4a8a84', dark: '#173a37', knockRes: 0.6 },
+  charger:  { name: '冲锋犀',   hp: 14,   hpPer: 4.2, dmg: 2, dmgPer: 0.5,  spd: 72,  r: 17, drop: 2,  color: '#b64a45', dark: '#4a1513', ai: 'charger', knockRes: 0.3 },
+  splitter: { name: '分裂囊',   hp: 12,   hpPer: 3.2, dmg: 1, dmgPer: 0.4,  spd: 78,  r: 18, drop: 2,  color: '#b85479', dark: '#4d1830', split: 3 },
+  hive:     { name: '孵化巢',   hp: 55,   hpPer: 13,  dmg: 1, dmgPer: 0.35, spd: 28,  r: 26, drop: 5,  color: '#86706a', dark: '#36261f', ai: 'hive', knockRes: 1 },
+  elite:    { name: '重甲虫卫', hp: 600,  hpPer: 60,  dmg: 3, dmgPer: 0.7,  spd: 70,  r: 40, drop: 25, color: '#c9a646', dark: '#4f3d0c', ai: 'elite', knockRes: 1, bar: true, noDropScale: true },
+  queen:    { name: '星屑虫后', hp: 4500, hpPer: 0,   dmg: 5, dmgPer: 0,    spd: 65,  r: 62, drop: 0,  color: '#a646bf', dark: '#3a0f4f', ai: 'boss', knockRes: 1, bar: true },
 };
 
 /* 刷怪表：[类型, 权重, 从第几波开始出现] */
