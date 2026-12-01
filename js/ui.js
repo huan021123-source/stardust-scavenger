@@ -4,7 +4,7 @@
  *  竖屏按单列布局；宽屏（电脑网页）自动改成多列。
  * ========================================================= */
 import {
-  MAX_WAVE, TIER_COLORS, TIER_NAMES, TIER_ROMAN, DIFFICULTIES, STAT_DEFS, STAT_BY_KEY, statTip,
+  MAX_WAVE, isBossWave, TIER_COLORS, TIER_NAMES, TIER_ROMAN, DIFFICULTIES, STAT_DEFS, STAT_BY_KEY, statTip,
   LEVELUP_POOL, CHARACTERS, WEAPONS, ITEMS,
 } from './data.js';
 import { G } from './state.js';
@@ -22,7 +22,12 @@ export const Records = {
   write(r) { storage.set(REC_KEY, JSON.stringify(r)); },
   save(win) {
     const run = G.run, r = this.load();
-    r.best = r.best || {}; r.wins = r.wins || {};
+    r.best = r.best || {}; r.wins = r.wins || {}; r.endless = r.endless || {};
+    if (run.endless) {   // 无尽模式结束：通关那一局已经计过数，这里只更新无尽最高波次
+      r.endless[run.char.id] = Math.max(r.endless[run.char.id] || 0, run.wave);
+      this.write(r);
+      return;
+    }
     r.runs = (r.runs || 0) + 1;
     r.best[run.char.id] = Math.max(r.best[run.char.id] || 0, run.wave);
     if (win) r.wins[run.char.id] = (r.wins[run.char.id] || 0) + 1;
@@ -333,8 +338,9 @@ function drawChar() {
   text('选择你的拾荒机', l.x0, y + 12, 20, C.text, 'left', 900);
   text('每个角色的属性和初始武器不同', l.x0, y + 34, 12, C.muted, 'left', 400);
   y += 50;
-  const n = CHARACTERS.length, cols = l.wide ? n : 4, gap = 8;
-  const cw = (l.LW - gap * (cols - 1)) / cols, chh = Math.min(l.wide ? 120 : 104, cw * 1.3);
+  const n = CHARACTERS.length, cols = l.wide ? n : 6, gap = l.wide ? 8 : 6;
+  const cw = (l.LW - gap * (cols - 1)) / cols, chh = Math.min(l.wide ? 120 : 86, cw * 1.7);
+  const nameSize = Math.min(14, cw / 3.4), titleSize = Math.min(11, cw / 4.6);
   CHARACTERS.forEach((ch, i) => {
     const cx = l.x0 + (i % cols) * (cw + gap), cy = y + Math.floor(i / cols) * (chh + gap);
     const sel = ch.id === UI.selChar;
@@ -343,8 +349,8 @@ function drawChar() {
     g.save(); g.translate(cx + cw / 2, cy + 6 + 31 * s); g.scale(s, s);
     drawRobot(g, ch, { face: 1, t: sel ? UI.t : 0, moving: sel, walkT: UI.t * 9 });
     g.restore();
-    text(ch.name, cx + cw / 2, cy + chh - 25, 14, C.text, 'center', 800);
-    text(ch.title, cx + cw / 2, cy + chh - 10, 11, sel ? C.accent : C.muted, 'center', 400);
+    text(ch.name, cx + cw / 2, cy + chh - 24, nameSize, C.text, 'center', 800);
+    text(ch.title, cx + cw / 2, cy + chh - 10, titleSize, sel ? C.accent : C.muted, 'center', 400);
     region('char' + i, cx, cy, cw, chh, () => { UI.selChar = ch.id; Sfx.play('click', 0); });
   });
   y += Math.ceil(n / cols) * (chh + gap) + 4;
@@ -355,8 +361,9 @@ function drawChar() {
   const tokens = Object.entries(ch.stats).map(([k, v]) => [fmtStat(k, v), v > 0 ? C.pos : C.neg]);
   ch.notes.forEach(nt => tokens.push([nt, C.spec]));
   const flowH = flowTokens(tokens, tx, 0, tw, 13, 19, true);
-  const w = WEAPONS[ch.weapon];
-  const wl = `初始武器　${w.name}` + (ch.items ? `　初始道具　${ch.items.map(id => ITEMS[id].name).join('、')}` : '');
+  const startW = ch.weapons || [ch.weapon];
+  const wName = WEAPONS[startW[0]].name + (startW.length > 1 ? ` ×${startW.length}` : '');
+  const wl = `初始武器　${wName}` + (ch.items ? `　初始道具　${ch.items.map(id => ITEMS[id].name).join('、')}` : '');
   const wlines = wrap(wl, tw - 30, 13, 400);
   const dh = Math.max(130, 46 + flowH + wlines.length * 18 + 22);
   panel(l.x0, y, l.LW, dh, { fill: C.panel2, stroke: C.line, r: 12 });
@@ -369,12 +376,13 @@ function drawChar() {
   ty += 16;
   flowTokens(tokens, tx, ty, tw, 13, 19, false);
   ty += flowH + 2;
-  icon('w:' + ch.weapon, tx + 11, ty + 9, 24);
+  icon('w:' + startW[0], tx + 11, ty + 9, 24);
   wlines.forEach(s => { text(s, tx + 28, ty + 8, 13, C.text, 'left', 400); ty += 18; });
   const rec = Records.load();
   const best = rec.best && rec.best[ch.id] ? `最佳纪录：第 ${rec.best[ch.id]} 波` : '尚未挑战';
   const wins = rec.wins && rec.wins[ch.id] ? ` · 通关 ${rec.wins[ch.id]} 次` : '';
-  text(best + wins, tx, ty + 8, 11, C.muted, 'left', 400);
+  const endl = rec.endless && rec.endless[ch.id] ? ` · 无尽 ${rec.endless[ch.id]} 波` : '';
+  text(best + wins + endl, tx, ty + 8, 11, C.muted, 'left', 400);
   y += dh + 14;
 
   // 难度
@@ -393,6 +401,7 @@ const HELP = [
   ['移动', '手指按住屏幕任意位置拖动（电脑上用 WASD / 方向键）'],
   ['攻击', '全自动，每把武器各自瞄准射程内最近的敌人'],
   ['波次', '撑到倒计时结束即过关，共 20 波；第 10 / 15 / 18 波有精英，第 20 波要击败星屑虫后'],
+  ['无尽', '通关后可以带着当前构筑继续挑战无尽模式，每 5 波出精英，每 10 波虫后再临'],
   ['星屑', '敌人掉落，既是货币也是经验，靠近会自动吸取；波次结束时地上的星屑自动收回'],
   ['升级', '每波结束后结算，每升一级选一项属性强化'],
   ['商店', '买武器（最多 6 把）和道具；锁定的商品刷新时保留；点卡片看完整说明'],
@@ -497,7 +506,9 @@ function drawShop() {
   button('s-reroll', l.x0, by, rw, bh, '刷新', { price: rp, dim: run.stardust < rp, size: 14 }, reroll);
   button('s-stats', l.x0 + rw + 8, by, sw, bh, '属性', { size: 14 }, () => { UI.modal = { type: 'stats' }; UI.statSel = null; });
   const nx = l.x0 + rw + sw + 16;
-  button('s-next', nx, by, l.x0 + l.LW - nx, bh, run.wave + 1 >= MAX_WAVE ? '开始最终波' : `开始第 ${run.wave + 1} 波`, { kind: 'primary', size: 16 }, nextWave);
+  const nw = run.wave + 1;
+  const nextLabel = !run.endless && nw >= MAX_WAVE ? '开始最终波' : isBossWave(nw) ? `第 ${nw} 波 · Boss` : `开始第 ${nw} 波`;
+  button('s-next', nx, by, l.x0 + l.LW - nx, bh, nextLabel, { kind: 'primary', size: 16 }, nextWave);
 
   // 道具行 / 武器行（自下而上排）
   const ih = 34, iy = by - 12 - ih, ilabelY = iy - 11;
@@ -591,17 +602,21 @@ function drawEnd() {
   overlay(0.84);
   const l = L(), run = G.run, win = UI.endWin;
   let y = l.top + 14;
-  text(win ? '任务完成！' : '拾荒机损毁', l.cx, y + 16, 30, win ? C.gold : '#ff8fa3', 'center', 900);
+  const endless = run.endless && !win;
+  text(win ? '任务完成！' : endless ? '无尽之旅结束' : '拾荒机损毁', l.cx, y + 16, 30, win ? C.gold : endless ? '#ffb3f3' : '#ff8fa3', 'center', 900);
   y += 44;
-  const sub = win ? '你击败了星屑虫后，满载星屑凯旋。' : `倒在了第 ${run.wave} 波。调整构筑，再来一次！`;
+  const sub = win ? '你击败了星屑虫后！还能带着这套构筑继续挑战无尽模式。'
+    : endless ? `在无尽模式坚持到了第 ${run.wave} 波。` : `倒在了第 ${run.wave} 波。调整构筑，再来一次！`;
   wrap(sub, l.LW, 13, 400).forEach(s => { text(s, l.cx, y, 13, C.muted, 'center', 400); y += 19; });
   y += 8;
   const mm = Math.floor(run.time / 60), ss = Math.floor(run.time % 60);
   const rec = Records.load();
   const cells = [
-    ['角色', run.char.name], ['难度', run.diff.name], ['到达波次', `${run.wave} / ${MAX_WAVE}`], ['等级', `Lv.${run.level}`],
+    ['角色', run.char.name], ['难度', run.diff.name],
+    ['到达波次', run.endless ? `无尽 ${run.wave}` : `${run.wave} / ${MAX_WAVE}`], ['等级', `Lv.${run.level}`],
     ['击杀', String(run.kills)], ['累计星屑', String(run.totalDust)], ['用时', `${mm}:${String(ss).padStart(2, '0')}`],
-    ['该角色最佳', `第 ${(rec.best && rec.best[run.char.id]) || run.wave} 波`],
+    run.endless ? ['无尽最佳', `第 ${(rec.endless && rec.endless[run.char.id]) || run.wave} 波`]
+      : ['该角色最佳', `第 ${(rec.best && rec.best[run.char.id]) || run.wave} 波`],
   ];
   const cols = l.wide ? 4 : 2, gap = 8, cw = (l.LW - gap * (cols - 1)) / cols, ch = 50;
   cells.forEach((c, i) => {
@@ -612,9 +627,13 @@ function drawEnd() {
   });
   y += Math.ceil(cells.length / cols) * (ch + gap) + 6;
   const by = l.bottom - 46;
-  drawBuild(l, y, by - y - 10);
+  if (win) {   // 通关后可以带着这套构筑继续进入无尽模式
+    const cy = by - 58;
+    drawBuild(l, y, cy - y - 10);
+    button('e-endless', l.x0, cy, l.LW, 50, '继续挑战 · 无尽模式', { kind: 'primary', size: 17 }, () => { Sfx.play('click', 0); core.continueEndless(); });
+  } else drawBuild(l, y, by - y - 10);
   const bw = (l.LW - 16) / 3;
-  button('e-again', l.x0, by, bw, 46, '再来一局', { kind: 'primary', size: 15 }, restartRun);
+  button('e-again', l.x0, by, bw, 46, '再来一局', { kind: win ? 'normal' : 'primary', size: 15 }, restartRun);
   button('e-change', l.x0 + bw + 8, by, bw, 46, '更换角色', { size: 15 }, openCharSelect);
   button('e-title', l.x0 + (bw + 8) * 2, by, bw, 46, '返回标题', { size: 15 }, toMenu);
 }

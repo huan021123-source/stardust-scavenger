@@ -492,6 +492,35 @@ export function drawRobot(g, ch, o) {
       g.beginPath(); g.moveTo(-4, -16); g.quadraticCurveTo(-2, -22, 0, -24 - fl); g.quadraticCurveTo(3, -21, 4, -16); g.closePath(); g.fill();
       break;
     }
+    case 'medic':                                   // 胸前红十字 + 护士帽
+      g.fillStyle = ch.accent; g.fillRect(-2, 3, 4, 10); g.fillRect(-5, 6, 10, 4);
+      g.fillStyle = '#ffffff'; rr(g, -9, -21, 18, 7, 3); g.fill();
+      g.strokeStyle = '#1b1430'; g.lineWidth = 1.5; g.stroke();
+      g.fillStyle = ch.accent; g.fillRect(-1.2, -20, 2.4, 5); g.fillRect(-2.5, -18.7, 5, 2.4);
+      break;
+    case 'dice':                                    // 身侧一颗骰子
+      g.fillStyle = '#ffffff'; rr(g, 9, 0, 11, 11, 2.5); g.fill();
+      g.strokeStyle = '#1b1430'; g.lineWidth = 1.5; g.stroke();
+      g.fillStyle = '#1b1430';
+      for (const [dx, dy] of [[12, 3], [17, 8], [14.5, 5.5]]) { circ(g, dx, dy, 1.1); g.fill(); }
+      break;
+    case 'twin':                                    // 双色半身 + 两根天线
+      g.globalAlpha = 0.35; g.fillStyle = ch.accent; rr(g, 0, -16, 17, 29, 8); g.fill(); g.globalAlpha = 1;
+      g.strokeStyle = '#1b1430'; g.lineWidth = 2.5;
+      g.beginPath(); g.moveTo(8, -15); g.lineTo(10, -24); g.stroke();
+      g.fillStyle = ch.accent; circ(g, 10, -25, 3); g.fill();
+      break;
+    case 'bastion':                                 // 厚重肩甲 + 胸前护板
+      g.fillStyle = '#5d4037';
+      rr(g, -23, -12, 8, 18, 3); g.fill(); rr(g, 15, -12, 8, 18, 3); g.fill();
+      g.fillStyle = ch.accent; rr(g, -8, 4, 16, 7, 2); g.fill();
+      break;
+    case 'shade':                                   // 兜帽 + 围巾
+      g.fillStyle = '#211d35';
+      g.beginPath(); g.moveTo(-18, -4); g.quadraticCurveTo(-18, -24, 0, -24); g.quadraticCurveTo(18, -24, 18, -4); g.lineTo(13, -10); g.quadraticCurveTo(0, -18, -13, -10); g.closePath(); g.fill();
+      g.fillStyle = ch.accent; rr(g, -15, 2, 30, 5, 2.5); g.fill();
+      g.fillRect(8, 5, 5, 10);
+      break;
   }
   g.restore();
 }
@@ -780,7 +809,7 @@ function drawHUD() {
     hudButton('hud-mute', bx2, ry, bs, (cx, cy) => icon(Sfx.isMuted() ? 'ui:mute' : 'ui:sound', cx, cy, 26), () => Sfx.toggle());
   }
   const rx = VW - 12;
-  textStroke(`第 ${run.wave}/${MAX_WAVE} 波`, rx, ry + bs + 14, 13, '#cfc6ff', 'right', 700);
+  textStroke(run.endless ? `无尽 · 第 ${run.wave} 波` : `第 ${run.wave}/${MAX_WAVE} 波`, rx, ry + bs + 14, 13, run.endless ? '#ffb3f3' : '#cfc6ff', 'right', 700);
   if (W.timer === Infinity) textStroke('BOSS', rx, ry + bs + 42, 26, '#ff6bd6', 'right', 900);
   else {
     const tt = Math.max(0, Math.ceil(W.timer));

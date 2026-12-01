@@ -4,7 +4,7 @@
  * ========================================================= */
 import {
   ARENA, MAX_WAVE, MAX_ENEMIES, DIFFICULTIES, BASE_STATS, STAT_DEFS, CHARACTERS, WEAPONS, WEAPON_PRICE_MUL,
-  ITEMS, ENEMIES, SPAWN_TABLE, ELITE_WAVES, TIER_COLORS, waveDuration, spawnRate, enemyHpMul, enemyDmgMul,
+  ITEMS, ENEMIES, SPAWN_TABLE, TIER_COLORS, waveDuration, isBossWave, eliteCount, spawnRate, enemyHpMul, enemyDmgMul,
   priceMul, dropRate, xpForLevel, setArenaForScreen,
 } from './data.js';
 import { G } from './state.js';
@@ -28,7 +28,8 @@ export function newRun(charId, diffKey) {
     weapons: [], items: {}, bonus: {}, stats: null, special: {},
     kills: 0, time: 0, shop: [], rerolls: 0, lastHarvest: 0, lastInterest: 0, crateLog: [],
   });
-  run.weapons.push(makeWeapon(ch.weapon, 0));
+  run.endless = false;                                   // 通关第 20 波后选择继续，就进入无尽模式
+  (ch.weapons || [ch.weapon]).forEach(id => run.weapons.push(makeWeapon(id, 0)));
   (ch.items || []).forEach(id => { run.items[id] = (run.items[id] || 0) + 1; });
   recomputeStats();
 }
@@ -74,8 +75,10 @@ export function dmgMultiplier() {
   let m = 1 + s.dmgPct / 100;
   if (sp.rage && W && W.player && !W.demo && W.player.hp < s.maxHp * 0.5) m += 0.3 * sp.rage;
   if (sp.killStack && W && !W.demo) m += Math.min(0.35 * sp.killStack, (W.waveKills || 0) * 0.003 * sp.killStack);
+  if (run.char.stillBonus && W && !W.demo && W.player && !W.player.moving) m += run.char.stillBonus / 100;   // 堡垒：站着不动加伤害
   return Math.max(0.1, m);
 }
+function critMult(def) { return (def.critMult || 2) + (run.char.critMultBonus || 0); }
 export function weaponBaseDamage(def, tier) {
   const s = run.stats, sc = def.scale || {};
   return def.dmg[tier] + (sc.melee || 0) * s.melee + (sc.ranged || 0) * s.ranged + (sc.engineering || 0) * s.engineering;
@@ -92,7 +95,11 @@ function discountMul() { return 1 - (run.char.discount || 0); }
 export function weaponPrice(id, tier) { return Math.max(1, Math.round(WEAPONS[id].price * WEAPON_PRICE_MUL[tier] * priceMul(run.wave) * discountMul())); }
 export function itemPrice(id) { return Math.max(1, Math.round(ITEMS[id].price * priceMul(run.wave) * discountMul())); }
 export function sellPrice(w) { return Math.max(1, Math.round(WEAPONS[w.id].price * WEAPON_PRICE_MUL[w.tier] * priceMul(run.wave) * 0.35)); }
-export function rerollPrice() { return Math.max(1, Math.floor(run.wave * 0.5) + 1) + run.rerolls * Math.max(1, Math.floor(run.wave / 3)); }
+export function rerollPrice() {
+  if (run.char.freeReroll && run.rerolls < run.char.freeReroll) return 0;   // 骰子：每个商店头一次刷新免费
+  const paid = run.rerolls - (run.char.freeReroll || 0);
+  return Math.max(1, Math.floor(run.wave * 0.5) + 1) + paid * Math.max(1, Math.floor(run.wave / 3));
+}
 
 export function rollRarity() {
   const w = run.wave, lf = Math.max(0, 1 + run.stats.luck / 100);
@@ -137,7 +144,7 @@ export function rollShop() {
 export function startWave() {
   const s = run.stats;
   setW({
-    demo: false, time: 0, timer: waveDuration(run.wave), groupT: 0.6,
+    demo: false, time: 0, timer: isBossWave(run.wave) ? Infinity : waveDuration(run.wave), groupT: 0.6,
     player: {
       x: ARENA.w / 2, y: ARENA.h / 2, r: 17, hp: s.maxHp, iframe: 1.0, regenAcc: 0,
       face: 1, moving: false, walkT: 0, shield: run.special.shield || 0, shieldT: 0,
@@ -148,8 +155,8 @@ export function startWave() {
     waveKills: 0, mineT: 1.5, droneAng: 0, dronePos: [], shake: 0, lastVib: -9,
     ending: false, endT: 0, eliteDone: false, bossDone: false, bossDead: false, winT: 0, deathT: 0,
     banner: {
-      text: run.wave === MAX_WAVE ? '最终波' : `第 ${run.wave} 波`,
-      sub: run.wave === MAX_WAVE ? '击败星屑虫后！' : (ELITE_WAVES[run.wave] ? '精英来袭！' : ''),
+      text: run.wave === MAX_WAVE ? '最终波' : (run.endless ? `无尽 · 第 ${run.wave} 波` : `第 ${run.wave} 波`),
+      sub: isBossWave(run.wave) ? '击败星屑虫后！' : (eliteCount(run.wave) ? '精英来袭！' : ''),
       t: 2.2,
     },
   });
@@ -187,6 +194,14 @@ function finishWave() {
   G.state = 'between';
   resetJoy();
   if (G.hooks.afterWave) G.hooks.afterWave();
+}
+
+/* 通关后选择"继续"：本局转为无尽模式，照常结算这一波、进商店，然后从第 21 波继续 */
+export function continueEndless() {
+  if (G.state !== 'victory') return;
+  run.endless = true;
+  W.bossDead = false;
+  finishWave();
 }
 
 function gameOver(win) {
@@ -235,7 +250,13 @@ export function update(dt) {
   updateCamera(dt, p.x, p.y);
 
   if (p.dead) { W.deathT -= dt; if (W.deathT <= 0) gameOver(false); return; }
-  if (W.bossDead) { W.winT -= dt; if (W.winT <= 0) gameOver(true); return; }
+  if (W.bossDead) {
+    W.winT -= dt;
+    if (W.winT <= 0) {
+      if (run.endless) { W.bossDead = false; beginWaveEnd(); }   // 无尽模式的 Boss 波：打完照常进商店
+      else { gameOver(true); return; }
+    } else return;
+  }
   if (!W.ending && W.timer <= 0) beginWaveEnd();
   if (W.ending) { W.endT -= dt; if (W.endT <= 0) finishWave(); }
 }
@@ -380,14 +401,15 @@ function addMarker(x, y, type, t) { W.markers.push({ x, y, type, t, max: t }); }
 
 function updateSpawns(dt) {
   const w = run.wave, p = W.player;
-  if (w === MAX_WAVE && !W.bossDone && W.time > 1.2) {
+  if (isBossWave(w) && !W.bossDone && W.time > 1.2) {
     W.bossDone = true;
     addMarker(ARENA.w / 2, p.y > ARENA.h / 2 ? 220 : ARENA.h - 220, 'queen', 2.0);
     Sfx.play('boss', 0);
   }
-  if (ELITE_WAVES[w] && !W.eliteDone && W.time > 4) {
+  const elites = eliteCount(w);
+  if (elites && !W.eliteDone && W.time > 4) {
     W.eliteDone = true;
-    for (let i = 0; i < ELITE_WAVES[w]; i++) { const pos = randomSpawnPos(380); addMarker(pos.x, pos.y, 'elite', 1.8); }
+    for (let i = 0; i < elites; i++) { const pos = randomSpawnPos(380); addMarker(pos.x, pos.y, 'elite', 1.8); }
     Sfx.play('boss', 0);
   }
   W.groupT -= dt;
@@ -395,7 +417,7 @@ function updateSpawns(dt) {
   const interval = rand(1.1, 1.9);
   W.groupT = interval;
   let rate = spawnRate(w) * run.diff.rate;
-  if (w === MAX_WAVE) rate *= 0.4;
+  if (isBossWave(w)) rate *= 0.4;
   rate *= 0.55 + 0.45 * Math.min(1, W.time / 8);
   const alive = W.enemies.length + W.markers.length;
   if (alive >= MAX_ENEMIES) return;
@@ -664,7 +686,8 @@ function killEnemy(e) {
     W.newEnemies.length = 0; W.markers.length = 0; W.ebullets.length = 0;
     for (let i = 0; i < 5; i++) burst(e.x + rand(-40, 40), e.y + rand(-40, 40), pick(['#e040fb', '#ffd740', '#ffffff', '#56f0d2']), 30, 420);
     W.rings.push({ x: e.x, y: e.y, r: 20, maxR: 420, life: 1.0, max: 1.0, color: '#e040fb', width: 10 });
-    W.banner = { text: '星屑虫后 已被击败！', sub: '', t: 3 };
+    W.banner = { text: '星屑虫后 已被击败！', sub: run.endless ? '无尽之路还在继续……' : '', t: 3 };
+    if (run.endless) W.winT = 2.2;
     Sfx.play('waveEnd', 0);
   }
 }
@@ -672,7 +695,7 @@ function killEnemy(e) {
 function hitWithWeapon(e, def, tier, dx, dy, mul) {
   const crit = Math.random() * 100 < critChance(def);
   let dmg = weaponDamage(def, tier) * mul;
-  if (crit) dmg *= def.critMult || 2;
+  if (crit) dmg *= critMult(def);
   damageEnemy(e, Math.max(1, Math.round(dmg)), { crit, kx: dx * def.knock, ky: dy * def.knock, lifesteal: true });
 }
 
@@ -853,7 +876,7 @@ function chainFrom(first, b) {
 function explodeBullet(b) {
   const crit = Math.random() * 100 < critChance(b.def);
   let dmg = weaponDamage(b.def, b.tier);
-  if (crit) dmg *= b.def.critMult || 2;
+  if (crit) dmg *= critMult(b.def);
   explode(b.x, b.y, b.explode, Math.max(1, Math.round(dmg)), { crit, lifesteal: true });
 }
 
@@ -1021,7 +1044,7 @@ function collect(k, silent) {
       if (run.special.pickupHeal && Math.random() < 0.08 * run.special.pickupHeal) heal(1);
     }
   } else if (k.kind === 'battery') {
-    if (!silent) { heal(3 + Math.floor(run.stats.maxHp * 0.1)); Sfx.play('heal'); }
+    if (!silent) { heal(Math.round((3 + Math.floor(run.stats.maxHp * 0.1)) * (run.char.healMul || 1))); Sfx.play('heal'); }
   } else if (k.kind === 'crate') {
     const id = randomItemId(rollRarity());
     addItem(id);

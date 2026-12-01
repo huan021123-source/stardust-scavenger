@@ -109,6 +109,16 @@ export const CHARACTERS = [
     stats: { engineering: 5, dmgPct: -10 }, weapon: 'wrench', items: ['turret'], notes: ['开局自带一座哨戒炮塔'] },
   { id: 'furnace', name: '熔炉', title: '狂战型', color: '#e53950', accent: '#ffab40',
     stats: { lifesteal: 8, atkSpd: 15, melee: 2, armor: -3, regen: -2 }, weapon: 'chainsaw', notes: ['靠吸血在虫群里续命'] },
+  { id: 'medic', name: '药剂', title: '医疗型', color: '#f4f1ff', accent: '#ff5c7a',
+    stats: { regen: 5, maxHp: 5, dmgPct: -10 }, weapon: 'frost', healMul: 2, notes: ['电池回血量翻倍'] },
+  { id: 'dice', name: '骰子', title: '赌徒型', color: '#26a69a', accent: '#ffd54f',
+    stats: { luck: 40, crit: 8, maxHp: -2 }, weapon: 'shotgun', freeReroll: 1, notes: ['每个商店第一次刷新免费', '更容易刷到高品质'] },
+  { id: 'twin', name: '双子', title: '双持型', color: '#5c6bc0', accent: '#b2ff59',
+    stats: { atkSpd: 10, melee: 2, range: -30 }, weapons: ['blade', 'blade'], notes: ['开局两把等离子刃，可直接合成'] },
+  { id: 'bastion', name: '堡垒', title: '固守型', color: '#8d6e63', accent: '#4fc3f7',
+    stats: { armor: 8, maxHp: 15, speed: -25, atkSpd: -10 }, weapon: 'rocket', stillBonus: 25, notes: ['站着不动时伤害 +25%'] },
+  { id: 'shade', name: '幽影', title: '刺客型', color: '#37334f', accent: '#e040fb',
+    stats: { dodge: 25, crit: 15, maxHp: -1, melee: 1 }, weapon: 'blade', critMultBonus: 0.5, notes: ['暴击伤害额外 +50%'] },
 ];
 
 /* ---------------- 武器 ----------------
@@ -241,8 +251,20 @@ export const SPAWN_TABLE = [
 /* 精英波：波次 → 精英数量 */
 export const ELITE_WAVES = { 10: 1, 15: 1, 18: 2 };
 
+/* ---------------- 模式 ----------------
+ * 正常模式：第 1~20 波，第 20 波击败星屑虫后即通关。
+ * 无尽模式：通关后选择继续，从第 21 波起无限进行；
+ *           每 10 波（30、40……）虫后再次登场，其余每 5 波出精英，精英数量逐渐增加。
+ */
+export function isBossWave(w) { return w === MAX_WAVE || (w > MAX_WAVE && w % 10 === 0); }
+export function eliteCount(w) {
+  if (ELITE_WAVES[w]) return ELITE_WAVES[w];
+  if (w > MAX_WAVE && w % 5 === 0 && !isBossWave(w)) return 2 + Math.floor((w - MAX_WAVE) / 10);
+  return 0;
+}
+
 /* ---------------- 成长曲线 ---------------- */
-export function waveDuration(w) { return w >= MAX_WAVE ? Infinity : Math.min(60, 15 + w * 5); }
+export function waveDuration(w) { return Math.min(60, 15 + w * 5); }                 // Boss 波没有倒计时（见 isBossWave）
 export function spawnRate(w) { return 1.3 + w * 0.3; }                              // 每秒刷怪数
 export function enemyHpMul(w) { return 1 + 0.006 * (w - 1) * (w - 1); }             // 后期敌人生命加速成长
 export function enemyDmgMul(w) { return 1 + 0.0025 * (w - 1) * (w - 1); }           // 后期敌人伤害加速成长
