@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>图标预览</title>
+<style>
+  body { margin: 0; padding: 16px; background: #120d24; color: #f1ecff; font: 13px "Microsoft YaHei", "PingFang SC", sans-serif; }
+  h2 { margin: 18px 0 8px; font-size: 16px; color: #56f0d2; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; }
+  .cell { background: #1a1430; border: 1px solid #3a2f63; border-radius: 10px; padding: 8px 4px; text-align: center; }
+  .cell canvas { display: block; margin: 0 auto 4px; }
+  .small { display: flex; justify-content: center; gap: 6px; align-items: center; margin-top: 4px; }
+</style>
+</head>
+<body>
+<!-- 开发用：查看全部图标在大 / 小尺寸下的效果。不会打包进小游戏。 -->
+<div id="out"></div>
+<script type="module">
+  import { WEAPONS, ITEMS, STAT_DEFS, TIER_COLORS } from '../js/data.js';
+  import { drawIcon, ICON_KEYS, hasIcon } from '../js/icons.js';
+  const groups = [
+    ['武器', ICON_KEYS.filter(k => k.startsWith('w:')), k => WEAPONS[k.slice(2)].name],
+    ['道具', ICON_KEYS.filter(k => k.startsWith('i:')), k => ITEMS[k.slice(2)].name],
+    ['属性', ICON_KEYS.filter(k => k.startsWith('s:')), k => STAT_DEFS.find(d => 's:' + d.key === k).label],
+    ['界面', ICON_KEYS.filter(k => k.startsWith('ui:')), k => k.slice(3)],
+  ];
+  const out = document.getElementById('out');
+  const BIG = +new URLSearchParams(location.search).get('size') || 64;   // 地址后加 ?size=120 看大图
+  if (BIG > 64) document.querySelectorAll('style')[0].textContent += `.grid{grid-template-columns:repeat(auto-fill,minmax(${BIG + 20}px,1fr))}`;
+  const dpr = window.devicePixelRatio || 1;
+  const mk = (px, key, bg) => {
+    const c = document.createElement('canvas');
+    c.width = px * dpr; c.height = px * dpr; c.style.width = px + 'px'; c.style.height = px + 'px';
+    const g = c.getContext('2d'); g.scale(dpr, dpr);
+    if (bg) { g.fillStyle = '#120d24'; g.fillRect(0, 0, px, px); g.strokeStyle = bg; g.lineWidth = 2; g.strokeRect(1, 1, px - 2, px - 2); }
+    drawIcon(g, key, px / 2, px / 2, px * 0.78);
+    return c;
+  };
+  for (const [title, keys, name] of groups) {
+    const h = document.createElement('h2'); h.textContent = `${title}（${keys.length}）`; out.appendChild(h);
+    const grid = document.createElement('div'); grid.className = 'grid'; out.appendChild(grid);
+    for (const k of keys) {
+      const cell = document.createElement('div'); cell.className = 'cell';
+      cell.appendChild(mk(BIG, k));
+      const row = document.createElement('div'); row.className = 'small';
+      const tier = k.startsWith('i:') ? TIER_COLORS[ITEMS[k.slice(2)].rarity - 1] : '#57478f';
+      row.appendChild(mk(34, k, tier)); row.appendChild(mk(22, k));
+      cell.appendChild(row);
+      const t = document.createElement('div'); t.textContent = name(k) + (hasIcon(k) ? '' : '（缺）'); cell.appendChild(t);
+      grid.appendChild(cell);
+    }
+  }
+</script>
+</body>
+</html>

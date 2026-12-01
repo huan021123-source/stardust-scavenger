@@ -1,0 +1,1118 @@
+/* =========================================================
+ *  星屑拾荒者 · 核心玩法（与平台、界面无关）
+ *  一局数据 run、每波战场 W、战斗 / 刷怪 / 掉落 / 商店经济
+ * ========================================================= */
+import {
+  ARENA, MAX_WAVE, MAX_ENEMIES, DIFFICULTIES, BASE_STATS, STAT_DEFS, CHARACTERS, WEAPONS, WEAPON_PRICE_MUL,
+  ITEMS, ENEMIES, SPAWN_TABLE, ELITE_WAVES, TIER_COLORS, waveDuration, spawnRate, enemyHpMul, enemyDmgMul,
+  priceMul, dropRate, xpForLevel, setArenaForScreen,
+} from './data.js';
+import { G } from './state.js';
+import { Sfx } from './audio.js';
+import { vibrate } from './platform.js';
+import { TAU, rand, clamp, pick, tierVal, d2, weightedPick, lerpAngle, segDist2 } from './util.js';
+
+let run = null;   // 一局游戏的持久数据
+let W = null;     // 当前这一波的战场
+function setRun(r) { run = r; G.run = r; }
+function setW(w) { W = w; G.W = w; }
+export function clearRun() { setRun(null); }
+
+/* ---------------- 一局的数据 ---------------- */
+export function newRun(charId, diffKey) {
+  setArenaForScreen(G.VW, G.VH);
+  const ch = CHARACTERS.find(c => c.id === charId) || CHARACTERS[0];
+  setRun({
+    char: ch, diffKey, diff: DIFFICULTIES[diffKey] || DIFFICULTIES.normal,
+    wave: 1, stardust: 0, totalDust: 0, xp: 0, level: 1, pendingLevels: 0,
+    weapons: [], items: {}, bonus: {}, stats: null, special: {},
+    kills: 0, time: 0, shop: [], rerolls: 0, lastHarvest: 0, lastInterest: 0, crateLog: [],
+  });
+  run.weapons.push(makeWeapon(ch.weapon, 0));
+  (ch.items || []).forEach(id => { run.items[id] = (run.items[id] || 0) + 1; });
+  recomputeStats();
+}
+export function makeWeapon(id, tier) { return { id, tier, cd: 0, atk: null, aim: 0, bx: 0, by: 0, recoil: 0, ext: 0, slotA: 0 }; }
+export function maxWeapons() { return run.char.maxWeapons || 6; }
+
+export function recomputeStats() {
+  const s = {};
+  for (const d of STAT_DEFS) s[d.key] = 0;
+  const add = m => { if (m) for (const k in m) s[k] = (s[k] || 0) + m[k]; };
+  add(BASE_STATS); add(run.char.stats); add(run.bonus);
+  const sp = {};
+  for (const id in run.items) {
+    const n = run.items[id], it = ITEMS[id];
+    if (!it || n <= 0) continue;
+    for (const k in it.mods) s[k] += it.mods[k] * n;
+    if (it.special) for (const k in it.special) sp[k] = (sp[k] || 0) + it.special[k] * n;
+  }
+  s.maxHp = Math.max(1, Math.round(s.maxHp));
+  run.stats = s;
+  run.special = sp;
+}
+export function canTakeItem(id) { const it = ITEMS[id]; return !it.max || (run.items[id] || 0) < it.max; }
+export function addItem(id) {
+  const before = run.stats.maxHp;
+  run.items[id] = (run.items[id] || 0) + 1;
+  recomputeStats();
+  if (W && !W.demo && W.player && G.state === 'playing') {
+    const p = W.player;
+    if (run.stats.maxHp > before) p.hp += run.stats.maxHp - before;
+    p.hp = Math.min(p.hp, run.stats.maxHp);
+    const sp = ITEMS[id].special;
+    if (sp && sp.turret) placeTurret();
+    if (sp && sp.shield) p.shield = Math.min(p.shield + 1, run.special.shield);
+  }
+}
+
+/* ---------------- 数值计算 ---------------- */
+export function weaponRange(def) { const s = run.stats; return Math.max(40, def.range + (def.type === 'melee' ? s.range * 0.5 : s.range)); }
+export function weaponCooldown(def, tier) { return def.cd[tier] / Math.max(0.25, 1 + run.stats.atkSpd / 100); }
+export function dmgMultiplier() {
+  const s = run.stats, sp = run.special;
+  let m = 1 + s.dmgPct / 100;
+  if (sp.rage && W && W.player && !W.demo && W.player.hp < s.maxHp * 0.5) m += 0.3 * sp.rage;
+  if (sp.killStack && W && !W.demo) m += Math.min(0.35 * sp.killStack, (W.waveKills || 0) * 0.003 * sp.killStack);
+  return Math.max(0.1, m);
+}
+export function weaponBaseDamage(def, tier) {
+  const s = run.stats, sc = def.scale || {};
+  return def.dmg[tier] + (sc.melee || 0) * s.melee + (sc.ranged || 0) * s.ranged + (sc.engineering || 0) * s.engineering;
+}
+export function weaponDamage(def, tier) { return Math.max(1, weaponBaseDamage(def, tier) * dmgMultiplier()); }
+function critChance(def) { return run.stats.crit + (def.critBonus || 0); }
+function structDamage(base, k) { return Math.max(1, Math.round(base + k * run.stats.engineering)); }
+function pickupRadius() { return 70 * Math.max(0.3, 1 + run.stats.pickup / 100); }
+function moveSpeed() { return 235 * Math.max(0.35, 1 + run.stats.speed / 100); }
+function armorMult(a) { return a >= 0 ? 1 / (1 + a / 15) : 1 + -a / 15; }
+
+/* ---------------- 商店经济 ---------------- */
+function discountMul() { return 1 - (run.char.discount || 0); }
+export function weaponPrice(id, tier) { return Math.max(1, Math.round(WEAPONS[id].price * WEAPON_PRICE_MUL[tier] * priceMul(run.wave) * discountMul())); }
+export function itemPrice(id) { return Math.max(1, Math.round(ITEMS[id].price * priceMul(run.wave) * discountMul())); }
+export function sellPrice(w) { return Math.max(1, Math.round(WEAPONS[w.id].price * WEAPON_PRICE_MUL[w.tier] * priceMul(run.wave) * 0.35)); }
+export function rerollPrice() { return Math.max(1, Math.floor(run.wave * 0.5) + 1) + run.rerolls * Math.max(1, Math.floor(run.wave / 3)); }
+
+export function rollRarity() {
+  const w = run.wave, lf = Math.max(0, 1 + run.stats.luck / 100);
+  const p4 = w >= 8 ? Math.min(0.12, (w - 7) * 0.012) * lf : 0;
+  const p3 = w >= 4 ? Math.min(0.3, (w - 3) * 0.025) * lf : 0;
+  const p2 = w >= 2 ? Math.min(0.55, (w - 1) * 0.06) * lf : 0;
+  const r = Math.random();
+  if (r < p4) return 3;
+  if (r < p4 + p3) return 2;
+  if (r < p4 + p3 + p2) return 1;
+  return 0;
+}
+function randomItemId(tier) {
+  for (let t = tier; t >= 0; t--) {
+    const pool = Object.keys(ITEMS).filter(id => ITEMS[id].rarity - 1 === t && canTakeItem(id));
+    if (pool.length) return pick(pool);
+  }
+  return 'battery';
+}
+function genOffer() {
+  const tier = rollRarity();
+  if (Math.random() < 0.38) {
+    const entries = Object.keys(WEAPONS).map(id => [id, run.weapons.some(w => w.id === id) ? 2.2 : 1]);
+    const id = weightedPick(entries);
+    return { kind: 'weapon', id, tier, price: weaponPrice(id, tier), locked: false, sold: false };
+  }
+  const id = randomItemId(tier);
+  return { kind: 'item', id, tier: ITEMS[id].rarity - 1, price: itemPrice(id), locked: false, sold: false };
+}
+export function rollShop() {
+  for (let i = 0; i < 4; i++) {
+    const o = run.shop[i];
+    if (o && o.locked && !o.sold) {
+      o.price = o.kind === 'weapon' ? weaponPrice(o.id, o.tier) : itemPrice(o.id);
+      continue;
+    }
+    run.shop[i] = genOffer();
+  }
+}
+
+/* ---------------- 波次流程 ---------------- */
+export function startWave() {
+  const s = run.stats;
+  setW({
+    demo: false, time: 0, timer: waveDuration(run.wave), groupT: 0.6,
+    player: {
+      x: ARENA.w / 2, y: ARENA.h / 2, r: 17, hp: s.maxHp, iframe: 1.0, regenAcc: 0,
+      face: 1, moving: false, walkT: 0, shield: run.special.shield || 0, shieldT: 0,
+      dead: false, lastSteal: -1, hurtT: 0,
+    },
+    enemies: [], newEnemies: [], bullets: [], ebullets: [], pickups: [], markers: [],
+    particles: [], texts: [], rings: [], beams: [], turrets: [], mines: [], boomQ: [],
+    waveKills: 0, mineT: 1.5, droneAng: 0, dronePos: [], shake: 0, lastVib: -9,
+    ending: false, endT: 0, eliteDone: false, bossDone: false, bossDead: false, winT: 0, deathT: 0,
+    banner: {
+      text: run.wave === MAX_WAVE ? '最终波' : `第 ${run.wave} 波`,
+      sub: run.wave === MAX_WAVE ? '击败星屑虫后！' : (ELITE_WAVES[run.wave] ? '精英来袭！' : ''),
+      t: 2.2,
+    },
+  });
+  for (const w of run.weapons) { w.cd = rand(0.15, 0.5); w.atk = null; w.recoil = 0; w.ext = 0; w.aim = -Math.PI / 2; }
+  for (let i = 0; i < (run.special.turret || 0); i++) placeTurret();
+  updateCamera(0, W.player.x, W.player.y, true);
+  G.state = 'playing';
+  if (G.hooks.waveStart) G.hooks.waveStart();
+  Sfx.play('waveStart', 0);
+}
+
+function beginWaveEnd() {
+  W.ending = true; W.endT = 1.3; W.timer = 0;
+  for (const e of W.enemies) if (!e.dead) { e.dead = true; burst(e.x, e.y, e.d.color, 6, 120); }
+  W.enemies.length = 0; W.newEnemies.length = 0; W.markers.length = 0;
+  W.ebullets.length = 0; W.bullets.length = 0;
+  W.banner = { text: `第 ${run.wave} 波 完成！`, sub: '', t: 1.4 };
+  Sfx.play('waveEnd', 0);
+}
+
+function finishWave() {
+  for (const k of W.pickups) collect(k, true);
+  W.pickups.length = 0;
+  const h = Math.round(run.stats.harvest);
+  run.lastHarvest = h;
+  if (h > 0) { run.stardust += h; run.totalDust += h; gainXP(h); }
+  else if (h < 0) run.stardust = Math.max(0, run.stardust + h);
+  run.lastInterest = 0;
+  if (run.special.interest) {
+    const add = Math.min(20 * run.special.interest, Math.floor(run.stardust * 0.1 * run.special.interest));
+    run.stardust += add; run.lastInterest = add;
+  }
+  run.rerolls = 0;
+  rollShop();
+  G.state = 'between';
+  resetJoy();
+  if (G.hooks.afterWave) G.hooks.afterWave();
+}
+
+function gameOver(win) {
+  G.state = win ? 'victory' : 'gameover';
+  resetJoy();
+  if (G.hooks.gameOver) G.hooks.gameOver(win);
+}
+
+function resetJoy() { const j = G.joy; j.active = false; j.id = null; j.dx = 0; j.dy = 0; }
+
+export function pauseGame() {
+  if (G.state !== 'playing') return;
+  G.state = 'paused';
+  for (const k in G.keys) G.keys[k] = false;
+  resetJoy();
+  if (G.hooks.pause) G.hooks.pause();
+}
+export function resumeGame() {
+  if (G.state !== 'paused') return;
+  G.state = 'playing';
+  if (G.hooks.resume) G.hooks.resume();
+}
+
+/* ---------------- 主更新 ---------------- */
+export function update(dt) {
+  W.time += dt; run.time += dt;
+  const p = W.player;
+  if (W.banner) { W.banner.t -= dt; if (W.banner.t <= 0) W.banner = null; }
+  if (W.shake > 0) W.shake = Math.max(0, W.shake - dt * 30);
+
+  if (!p.dead) updatePlayer(dt);
+  if (!W.ending && !p.dead && !W.bossDead) {
+    if (W.timer !== Infinity) W.timer -= dt;
+    updateSpawns(dt);
+  }
+  updateMarkers(dt);
+  if (!p.dead && !W.ending) { updateWeapons(dt); updateStructures(dt); }
+  updateBullets(dt);
+  updateEnemies(dt);
+  updateEBullets(dt);
+  processBooms();
+  if (W.newEnemies.length) { for (const e of W.newEnemies) W.enemies.push(e); W.newEnemies.length = 0; }
+  W.enemies = W.enemies.filter(e => !e.dead);
+  updatePickups(dt);
+  updateEffects(dt);
+  updateCamera(dt, p.x, p.y);
+
+  if (p.dead) { W.deathT -= dt; if (W.deathT <= 0) gameOver(false); return; }
+  if (W.bossDead) { W.winT -= dt; if (W.winT <= 0) gameOver(true); return; }
+  if (!W.ending && W.timer <= 0) beginWaveEnd();
+  if (W.ending) { W.endT -= dt; if (W.endT <= 0) finishWave(); }
+}
+
+/* 镜头：跟随玩家；顶部给 HUD 多留出空间，避免玩家被血条挡住 */
+export function updateCamera(dt, tx, ty, snap) {
+  const Z = G.ZOOM, vw = G.VW / Z, vh = G.VH / Z, m = 70;
+  const mTop = Math.max(m, (G.hudBottom || 0) / Z + 10);
+  const cx = vw >= ARENA.w + m * 2 ? ARENA.w / 2 : clamp(tx, vw / 2 - m, ARENA.w - vw / 2 + m);
+  const cy = vh >= ARENA.h + mTop + m ? ARENA.h / 2 - (mTop - m) / 2 : clamp(ty, vh / 2 - mTop, ARENA.h - vh / 2 + m);
+  const k = snap ? 1 : Math.min(1, dt * 7);
+  G.cam.x += (cx - G.cam.x) * k;
+  G.cam.y += (cy - G.cam.y) * k;
+}
+
+/* ---------------- 玩家 ---------------- */
+function updatePlayer(dt) {
+  const p = W.player, s = run.stats, keys = G.keys, joy = G.joy;
+  let mx = 0, my = 0;
+  if (keys.KeyA || keys.ArrowLeft) mx -= 1;
+  if (keys.KeyD || keys.ArrowRight) mx += 1;
+  if (keys.KeyW || keys.ArrowUp) my -= 1;
+  if (keys.KeyS || keys.ArrowDown) my += 1;
+  if (joy.active) { mx += joy.dx; my += joy.dy; }
+  const len = Math.hypot(mx, my);
+  if (len > 1) { mx /= len; my /= len; }
+  const sp = moveSpeed();
+  p.x = clamp(p.x + mx * sp * dt, p.r, ARENA.w - p.r);
+  p.y = clamp(p.y + my * sp * dt, p.r, ARENA.h - p.r);
+  p.moving = len > 0.1;
+  if (p.moving) { p.walkT += dt * 12; if (Math.abs(mx) > 0.1) p.face = Math.sign(mx); }
+  if (p.iframe > 0) p.iframe -= dt;
+  if (p.hurtT > 0) p.hurtT -= dt;
+  if (s.regen > 0 && p.hp < s.maxHp) {
+    p.regenAcc += s.regen * 0.1 * dt;
+    if (p.regenAcc >= 1) { const n = Math.floor(p.regenAcc); p.regenAcc -= n; heal(n); }
+  }
+  const sm = run.special.shield || 0;
+  if (sm > 0 && p.shield < sm) {
+    p.shieldT += dt;
+    if (p.shieldT >= 8) { p.shieldT = 0; p.shield++; }
+  }
+}
+
+function heal(n) {
+  const p = W.player, max = run.stats.maxHp;
+  if (p.dead || p.hp >= max) return;
+  const v = Math.min(n, max - p.hp);
+  p.hp += v;
+  addText(p.x + rand(-8, 8), p.y - 30, '+' + Math.round(v), '#7CFFB2', 14);
+}
+
+function hurtPlayer(dmg, src) {
+  const p = W.player, s = run.stats;
+  if (p.dead || p.iframe > 0 || W.ending || W.bossDead) return;
+  if (Math.random() * 100 < Math.min(60, s.dodge)) {
+    p.iframe = 0.25;
+    addText(p.x, p.y - 30, '闪避', '#9be7ff', 15);
+    Sfx.play('dodge');
+    return;
+  }
+  if (p.shield > 0) {
+    p.shield--; p.shieldT = 0; p.iframe = 0.4;
+    W.rings.push({ x: p.x, y: p.y, r: 20, maxR: 60, life: 0.35, max: 0.35, color: '#80deea', width: 4 });
+    addText(p.x, p.y - 30, '护盾', '#80deea', 15);
+    Sfx.play('shield');
+    return;
+  }
+  const amount = Math.max(1, Math.round(dmg * armorMult(s.armor)));
+  p.hp -= amount; p.iframe = 0.45; p.hurtT = 0.2;
+  W.shake = Math.max(W.shake, 7);
+  addText(p.x, p.y - 30, '-' + amount, '#ff5252', 19);
+  Sfx.play('hurt');
+  burst(p.x, p.y, '#ff6b6b', 8, 160);
+  if (W.time - W.lastVib > 0.25) { W.lastVib = W.time; vibrate(); }
+  if (G.hooks.onHurt) G.hooks.onHurt(amount, src);
+  if (src && !src.dead && run.special.thorns) {
+    const t = Math.round((4 + Math.max(0, s.armor) * 1.5 + run.wave * 0.6) * run.special.thorns);
+    damageEnemy(src, Math.max(1, t), {});
+  }
+  if (p.hp <= 0) {
+    if ((run.items.phoenix || 0) > 0) revive();
+    else {
+      p.hp = 0; p.dead = true; W.deathT = 1.6; W.shake = 14;
+      burst(p.x, p.y, run.char.color, 40, 320); burst(p.x, p.y, '#ffffff', 16, 200);
+      Sfx.play('death', 0);
+    }
+  }
+}
+
+function revive() {
+  const p = W.player;
+  run.items.phoenix--;
+  if (run.items.phoenix <= 0) delete run.items.phoenix;
+  recomputeStats();
+  p.hp = run.stats.maxHp; p.iframe = 2.2;
+  for (const e of W.enemies) {
+    if (e.dead) continue;
+    const dd = Math.hypot(e.x - p.x, e.y - p.y) || 1;
+    if (dd < 280) {
+      const kr = 1 - (e.d.knockRes || 0) * 0.7;
+      e.kx += (e.x - p.x) / dd * 900 * kr; e.ky += (e.y - p.y) / dd * 900 * kr;
+      damageEnemy(e, Math.round(15 + run.wave * 3), {});
+    }
+  }
+  W.ebullets.length = 0;
+  W.rings.push({ x: p.x, y: p.y, r: 30, maxR: 280, life: 0.6, max: 0.6, color: '#ffab40', width: 8 });
+  burst(p.x, p.y, '#ffab40', 40, 400); burst(p.x, p.y, '#fff3c4', 20, 250);
+  W.banner = { text: '凤凰涅槃！', sub: '满血复活', t: 1.6 };
+  W.shake = 12;
+  Sfx.play('levelup', 0);
+}
+
+/* ---------------- 刷怪 ---------------- */
+/* 刷怪点优先放在当前画面之内，竖屏时玩家能看到刷怪预警 */
+function randomSpawnPos(minD = 260) {
+  const p = W.player, Z = G.ZOOM;
+  const hw = G.VW / Z / 2 - 30, hh = G.VH / Z / 2 - 30;
+  const x0 = Math.max(50, G.cam.x - hw), x1 = Math.min(ARENA.w - 50, G.cam.x + hw);
+  const y0 = Math.max(50, G.cam.y - hh + (G.hudBottom || 0) / Z), y1 = Math.min(ARENA.h - 50, G.cam.y + hh);
+  for (let i = 0; i < 30; i++) {
+    const inView = i < 20 && x1 > x0 && y1 > y0;
+    const x = inView ? rand(x0, x1) : rand(50, ARENA.w - 50);
+    const y = inView ? rand(y0, y1) : rand(50, ARENA.h - 50);
+    if (d2(x, y, p.x, p.y) > minD * minD) return { x, y };
+  }
+  return { x: p.x < ARENA.w / 2 ? ARENA.w - 80 : 80, y: p.y < ARENA.h / 2 ? ARENA.h - 80 : 80 };
+}
+function countType(t) {
+  let n = 0;
+  for (const e of W.enemies) if (e.type === t && !e.dead) n++;
+  for (const m of W.markers) if (m.type === t) n++;
+  return n;
+}
+function pickEnemyType() {
+  const w = run.wave;
+  let t = weightedPick(SPAWN_TABLE.filter(e => w >= e[2]).map(e => [e[0], e[1]]));
+  if (t === 'hive' && countType('hive') >= 3) t = 'crawler';
+  return t;
+}
+function addMarker(x, y, type, t) { W.markers.push({ x, y, type, t, max: t }); }
+
+function updateSpawns(dt) {
+  const w = run.wave, p = W.player;
+  if (w === MAX_WAVE && !W.bossDone && W.time > 1.2) {
+    W.bossDone = true;
+    addMarker(ARENA.w / 2, p.y > ARENA.h / 2 ? 220 : ARENA.h - 220, 'queen', 2.0);
+    Sfx.play('boss', 0);
+  }
+  if (ELITE_WAVES[w] && !W.eliteDone && W.time > 4) {
+    W.eliteDone = true;
+    for (let i = 0; i < ELITE_WAVES[w]; i++) { const pos = randomSpawnPos(380); addMarker(pos.x, pos.y, 'elite', 1.8); }
+    Sfx.play('boss', 0);
+  }
+  W.groupT -= dt;
+  if (W.groupT > 0) return;
+  const interval = rand(1.1, 1.9);
+  W.groupT = interval;
+  let rate = spawnRate(w) * run.diff.rate;
+  if (w === MAX_WAVE) rate *= 0.4;
+  rate *= 0.55 + 0.45 * Math.min(1, W.time / 8);
+  const alive = W.enemies.length + W.markers.length;
+  if (alive >= MAX_ENEMIES) return;
+  let count = Math.max(1, Math.round(rate * interval * rand(0.8, 1.25)));
+  count = Math.min(count, MAX_ENEMIES - alive);
+  const c = randomSpawnPos();
+  const spread = 40 + count * 6;
+  for (let i = 0; i < count; i++) {
+    const x = clamp(c.x + rand(-spread, spread), 30, ARENA.w - 30);
+    const y = clamp(c.y + rand(-spread, spread), 30, ARENA.h - 30);
+    addMarker(x, y, pickEnemyType(), rand(0.75, 1.05));
+  }
+}
+
+function updateMarkers(dt) {
+  if (!W.markers.length) return;
+  for (const m of W.markers) { m.t -= dt; if (m.t <= 0) { spawnEnemy(m.type, m.x, m.y); m.done = true; } }
+  W.markers = W.markers.filter(m => !m.done);
+}
+
+function spawnEnemy(type, x, y, opt = {}) {
+  const d = ENEMIES[type], w = run.wave;
+  const hp = Math.max(1, Math.round((d.hp + d.hpPer * (w - 1)) * enemyHpMul(w) * run.diff.hp * (opt.hpMul || 1)));
+  const e = {
+    type, d, x, y, r: d.r, hp, maxHp: hp,
+    dmg: Math.max(1, Math.round((d.dmg + d.dmgPer * (w - 1)) * enemyDmgMul(w) * run.diff.dmg)),
+    spd: d.spd * rand(0.9, 1.1), vx: 0, vy: 0, kx: 0, ky: 0, flash: 0, slow: 0, slowAmt: 0,
+    t: rand(0, 10), seed: rand(0, TAU), cd: rand(1, 2.5), cd2: 4, cd3: 3, cd4: 1.5,
+    state: 'move', st: 0, cx: 1, cy: 0, dirSign: Math.random() < 0.5 ? -1 : 1, wa: rand(0, TAU),
+    face: 0, spawnT: 0.25, phase: 1, spa: 0, spiralT: 0, spiralAcc: 0,
+    dropChance: opt.dropChance != null ? opt.dropChance : d.dropChance,
+  };
+  e.face = Math.atan2(W.player.y - y, W.player.x - x);
+  W.newEnemies.push(e);
+  return e;
+}
+
+/* ---------------- 敌人 ---------------- */
+function fireEnemyBullet(x, y, ang, spd, dmg, r = 7, color = '#ff4fa3') {
+  if (W.ebullets.length > 500) return;
+  W.ebullets.push({ x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, dmg, r, life: 7, color });
+}
+function radial(e, n, spd, dmg, off = 0, color) {
+  for (let i = 0; i < n; i++) fireEnemyBullet(e.x, e.y, off + i * TAU / n, spd, dmg, 8, color);
+  Sfx.play('eshoot');
+}
+
+function updateEnemies(dt) {
+  const p = W.player;
+  for (const e of W.enemies) {
+    if (e.dead) continue;
+    e.t += dt;
+    if (e.flash > 0) e.flash -= dt;
+    if (e.spawnT > 0) e.spawnT -= dt;
+    let slowF = 1;
+    if (e.slow > 0) { e.slow -= dt; slowF = 1 - e.slowAmt; } else e.slowAmt = 0;
+    const dx = p.x - e.x, dy = p.y - e.y, d = Math.hypot(dx, dy) || 1;
+    const ux = dx / d, uy = dy / d;
+    const spd = e.spd * slowF;
+    e.face = Math.atan2(uy, ux);
+    let vx = 0, vy = 0;
+    switch (e.d.ai) {
+      case 'ranged': {
+        if (d > 330) { vx = ux * spd; vy = uy * spd; }
+        else if (d < 220) { vx = -ux * spd; vy = -uy * spd; }
+        else { vx = -uy * spd * 0.6 * e.dirSign; vy = ux * spd * 0.6 * e.dirSign; }
+        e.cd -= dt;
+        if (e.cd <= 0 && d < 520 && !p.dead) {
+          e.cd = rand(2.0, 2.8);
+          fireEnemyBullet(e.x + ux * e.r, e.y + uy * e.r, e.face, 230, Math.max(1, Math.ceil(e.dmg * 0.8)), 7, '#e57cff');
+          Sfx.play('eshoot');
+        }
+        break;
+      }
+      case 'charger': {
+        if (e.state === 'move') {
+          vx = ux * spd; vy = uy * spd;
+          e.cd -= dt;
+          if (e.cd <= 0 && d < 380) { e.state = 'aim'; e.st = 0.65; e.cx = ux; e.cy = uy; }
+        } else if (e.state === 'aim') {
+          e.st -= dt;
+          if (e.st <= 0) { e.state = 'dash'; e.st = 0.45; }
+        } else {
+          vx = e.cx * 620 * slowF; vy = e.cy * 620 * slowF;
+          e.st -= dt;
+          if (e.st <= 0) { e.state = 'move'; e.cd = rand(2.5, 3.5); }
+        }
+        break;
+      }
+      case 'hive': {
+        e.wa += rand(-1.5, 1.5) * dt;
+        vx = Math.cos(e.wa) * spd; vy = Math.sin(e.wa) * spd;
+        e.cd -= dt;
+        if (e.cd <= 0) {
+          e.cd = 4.5;
+          if (W.enemies.length + W.newEnemies.length < MAX_ENEMIES) {
+            for (let k = 0; k < 2; k++) spawnEnemy('crawler', e.x + rand(-30, 30), e.y + rand(-30, 30), { dropChance: 0.35 });
+            W.rings.push({ x: e.x, y: e.y, r: e.r, maxR: e.r + 30, life: 0.3, max: 0.3, color: e.d.color, width: 3 });
+          }
+        }
+        break;
+      }
+      case 'elite': {
+        vx = ux * spd; vy = uy * spd;
+        e.cd -= dt;
+        if (e.cd <= 0) { e.cd = 3.2; radial(e, 12, 190, Math.max(1, Math.ceil(e.dmg * 0.7)), rand(0, TAU), '#ffd740'); }
+        break;
+      }
+      case 'boss': {
+        const v = bossAI(e, dt, ux, uy, slowF);
+        vx = v[0]; vy = v[1];
+        break;
+      }
+      default: {
+        const wob = Math.sin(e.t * 3 + e.seed) * 0.3;
+        vx = (ux - uy * wob) * spd; vy = (uy + ux * wob) * spd;
+      }
+    }
+    e.vx = vx; e.vy = vy;
+    e.x += (vx + e.kx) * dt; e.y += (vy + e.ky) * dt;
+    const kd = Math.exp(-10 * dt); e.kx *= kd; e.ky *= kd;
+    e.x = clamp(e.x, e.r * 0.5, ARENA.w - e.r * 0.5);
+    e.y = clamp(e.y, e.r * 0.5, ARENA.h - e.r * 0.5);
+    if (!p.dead && e.spawnT <= 0) {
+      const lim = e.r + p.r - 4;
+      if (d2(e.x, e.y, p.x, p.y) < lim * lim) hurtPlayer(e.dmg, e);
+    }
+  }
+  separate();
+}
+
+function bossAI(e, dt, ux, uy, slowF) {
+  const f = e.hp / e.maxHp;
+  const ph = f > 0.66 ? 1 : f > 0.33 ? 2 : 3;
+  if (ph > e.phase) {
+    e.phase = ph;
+    W.banner = { text: ph === 2 ? '虫后被激怒了！' : '虫后陷入狂暴！', sub: '', t: 1.8 };
+    W.rings.push({ x: e.x, y: e.y, r: e.r, maxR: 260, life: 0.6, max: 0.6, color: '#e040fb', width: 8 });
+    W.shake = 10;
+    Sfx.play('boss', 0);
+  }
+  const bdmg = Math.max(1, Math.ceil(e.dmg * 0.6));
+  let vx = 0, vy = 0;
+  if (e.state === 'aim') {
+    e.st -= dt;
+    if (e.st <= 0) { e.state = 'dash'; e.st = 0.6; }
+  } else if (e.state === 'dash') {
+    vx = e.cx * 560; vy = e.cy * 560;
+    e.st -= dt;
+    if (e.st <= 0) e.state = 'move';
+  } else {
+    const sp = e.spd * (ph === 3 ? 1.4 : 1) * slowF;
+    vx = ux * sp; vy = uy * sp;
+  }
+  e.cd -= dt;
+  if (e.cd <= 0) { e.cd = [0, 2.8, 2.3, 1.9][ph]; radial(e, [0, 14, 18, 22][ph], 185 + ph * 15, bdmg, rand(0, TAU), '#ff6bd6'); }
+  e.cd2 -= dt;
+  if (e.cd2 <= 0) {
+    e.cd2 = 6.5;
+    for (let k = 0; k < 2 + ph; k++) {
+      spawnEnemy(ph >= 2 && Math.random() < 0.4 ? 'darter' : 'crawler', e.x + rand(-90, 90), e.y + rand(-90, 90), { dropChance: 0.5 });
+    }
+  }
+  if (ph >= 2) {
+    if (e.spiralT > 0) {
+      e.spiralT -= dt; e.spiralAcc += dt;
+      while (e.spiralAcc > 0.11) {
+        e.spiralAcc -= 0.11; e.spa += 0.42;
+        fireEnemyBullet(e.x, e.y, e.spa, 210, bdmg, 7, '#ff80ff');
+        fireEnemyBullet(e.x, e.y, e.spa + Math.PI, 210, bdmg, 7, '#ff80ff');
+      }
+    } else if (e.state === 'move') {
+      e.cd3 -= dt;
+      if (e.cd3 <= 0) {
+        e.cd3 = ph === 3 ? 4.5 : 6;
+        if (Math.random() < 0.5) e.spiralT = 2.4;
+        else { e.state = 'aim'; e.st = 0.8; e.cx = ux; e.cy = uy; }
+      }
+    }
+  }
+  if (ph === 3) {
+    e.cd4 -= dt;
+    if (e.cd4 <= 0) {
+      e.cd4 = 1.5;
+      const a = Math.atan2(uy, ux);
+      for (let k = -1; k <= 1; k++) fireEnemyBullet(e.x, e.y, a + k * 0.18, 300, bdmg, 7, '#ff5252');
+    }
+  }
+  return [vx, vy];
+}
+
+export function separate() {
+  const es = W.enemies, n = es.length;
+  for (let i = 0; i < n; i++) {
+    const a = es[i];
+    if (a.dead) continue;
+    for (let j = i + 1; j < n; j++) {
+      const b = es[j];
+      if (b.dead) continue;
+      const dx = b.x - a.x, dy = b.y - a.y, lim = a.r + b.r;
+      const dd = dx * dx + dy * dy;
+      if (dd >= lim * lim || dd < 0.0001) continue;
+      const dist = Math.sqrt(dd), o = (lim - dist) * 0.5, nx = dx / dist, ny = dy / dist;
+      const ma = a.r * a.r, mb = b.r * b.r, fa = mb / (ma + mb), fb = ma / (ma + mb);
+      a.x -= nx * o * fa; a.y -= ny * o * fa;
+      b.x += nx * o * fb; b.y += ny * o * fb;
+    }
+  }
+}
+
+function updateEBullets(dt) {
+  const p = W.player;
+  for (const b of W.ebullets) {
+    b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
+    if (b.life <= 0 || b.x < -40 || b.y < -40 || b.x > ARENA.w + 40 || b.y > ARENA.h + 40) { b.dead = true; continue; }
+    if (!p.dead) {
+      const lim = b.r + p.r - 5;
+      if (d2(b.x, b.y, p.x, p.y) < lim * lim) { hurtPlayer(b.dmg, null); b.dead = true; }
+    }
+  }
+  W.ebullets = W.ebullets.filter(b => !b.dead);
+}
+
+/* ---------------- 伤害与击杀 ---------------- */
+function damageEnemy(e, dmg, o = {}) {
+  if (e.dead) return;
+  e.hp -= dmg; e.flash = 0.1;
+  if (o.kx || o.ky) {
+    const kr = 1 - (e.d.knockRes || 0);
+    e.kx += o.kx * 25 * kr; e.ky += o.ky * 25 * kr;
+  }
+  addText(e.x + rand(-8, 8), e.y - e.r - 4, String(dmg), o.crit ? '#ffd54f' : '#ffffff', o.crit ? 21 : 15);
+  if (o.lifesteal) tryLifesteal();
+  Sfx.play('hit');
+  if (e.hp <= 0) killEnemy(e);
+}
+
+function tryLifesteal() {
+  const ls = run.stats.lifesteal, p = W.player;
+  if (ls <= 0 || p.dead || p.hp >= run.stats.maxHp || W.time - p.lastSteal < 0.1) return;
+  if (Math.random() * 100 < ls) { p.lastSteal = W.time; heal(1); }
+}
+
+function killEnemy(e) {
+  e.dead = true;
+  run.kills++; W.waveKills++;
+  burst(e.x, e.y, e.d.color, (8 + e.r / 3) | 0, 200);
+  Sfx.play('kill');
+  let v = 0;
+  if (e.d.noDropScale) v = e.d.drop;
+  else { const pr = dropRate(run.wave); for (let k = 0; k < e.d.drop; k++) if (Math.random() < pr) v++; }
+  if (e.dropChance != null && Math.random() > e.dropChance) v = 0;
+  if (v > 0) {
+    if (Math.random() < (run.special.doubleDrop || 0) * 0.1) v *= 2;
+    spawnDust(e.x, e.y, v);
+  }
+  const lf = Math.max(0, 1 + run.stats.luck / 100);
+  if (Math.random() < 0.012 * lf) spawnPickup(e.x, e.y, 'battery');
+  if (e.type === 'elite' || Math.random() < 0.005 * lf) spawnPickup(e.x, e.y, 'crate');
+  if (e.d.split) for (let k = 0; k < e.d.split; k++) spawnEnemy('mini', e.x + rand(-14, 14), e.y + rand(-14, 14));
+  if (run.special.boom && Math.random() < 0.15 * run.special.boom) W.boomQ.push({ x: e.x, y: e.y });
+  if (e.type === 'elite') { W.shake = 10; burst(e.x, e.y, '#fff3c4', 30, 320); }
+  if (e.type === 'queen') {
+    W.bossDead = true; W.winT = 3.2; W.shake = 18;
+    for (const o of W.enemies) if (!o.dead) { o.dead = true; burst(o.x, o.y, o.d.color, 6, 150); }
+    W.newEnemies.length = 0; W.markers.length = 0; W.ebullets.length = 0;
+    for (let i = 0; i < 5; i++) burst(e.x + rand(-40, 40), e.y + rand(-40, 40), pick(['#e040fb', '#ffd740', '#ffffff', '#56f0d2']), 30, 420);
+    W.rings.push({ x: e.x, y: e.y, r: 20, maxR: 420, life: 1.0, max: 1.0, color: '#e040fb', width: 10 });
+    W.banner = { text: '星屑虫后 已被击败！', sub: '', t: 3 };
+    Sfx.play('waveEnd', 0);
+  }
+}
+
+function hitWithWeapon(e, def, tier, dx, dy, mul) {
+  const crit = Math.random() * 100 < critChance(def);
+  let dmg = weaponDamage(def, tier) * mul;
+  if (crit) dmg *= def.critMult || 2;
+  damageEnemy(e, Math.max(1, Math.round(dmg)), { crit, kx: dx * def.knock, ky: dy * def.knock, lifesteal: true });
+}
+
+function explode(x, y, R, dmg, o = {}) {
+  for (const e of W.enemies) {
+    if (e.dead) continue;
+    const lim = R + e.r, dd = d2(x, y, e.x, e.y);
+    if (dd > lim * lim) continue;
+    const dl = Math.sqrt(dd) || 1;
+    damageEnemy(e, dmg, { crit: o.crit, kx: (e.x - x) / dl * 8, ky: (e.y - y) / dl * 8, lifesteal: o.lifesteal });
+  }
+  const col = o.color || '#ffab40';
+  W.rings.push({ x, y, r: R * 0.2, maxR: R, life: 0.32, max: 0.32, color: col, width: 5 });
+  burst(x, y, col, 16, 260); burst(x, y, '#fff3c4', 6, 140);
+  W.shake = Math.max(W.shake, 4);
+  Sfx.play('explode');
+}
+
+function processBooms() {
+  let n = 0;
+  while (W.boomQ.length && n++ < 12) {
+    const b = W.boomQ.shift();
+    explode(b.x, b.y, 75, Math.max(1, Math.round((5 + run.wave * 1.2) * dmgMultiplier())), { color: '#ff7043' });
+  }
+}
+
+/* ---------------- 武器 ---------------- */
+function nearestEnemy(x, y, range) {
+  let best = null, bd = Infinity;
+  for (const e of W.enemies) {
+    if (e.dead || e.spawnT > 0.15) continue;
+    const dd = d2(x, y, e.x, e.y), lim = range + e.r;
+    if (dd < lim * lim && dd < bd) { bd = dd; best = e; }
+  }
+  return best;
+}
+
+function weaponPositions() {
+  const n = run.weapons.length, p = W.player;
+  run.weapons.forEach((w, i) => {
+    const a = n === 1 ? 0 : -Math.PI / 2 + i * TAU / n;
+    const rad = n > 4 ? 30 : 27;
+    w.bx = p.x + Math.cos(a) * rad;
+    w.by = p.y + Math.sin(a) * rad * 0.85;
+    w.slotA = a;
+  });
+}
+
+function updateWeapons(dt) {
+  weaponPositions();
+  for (const w of run.weapons) {
+    const def = WEAPONS[w.id];
+    if (w.recoil > 0) w.recoil = Math.max(0, w.recoil - dt * 6);
+    if (w.atk) { updateMelee(w, def, dt); continue; }
+    w.ext = 0;
+    w.cd -= dt;
+    const range = weaponRange(def);
+    const target = nearestEnemy(w.bx, w.by, range);
+    if (target) w.aim = lerpAngle(w.aim, Math.atan2(target.y - w.by, target.x - w.bx), Math.min(1, dt * 18));
+    else w.aim = lerpAngle(w.aim, w.slotA, Math.min(1, dt * 5));
+    if (w.cd <= 0 && target) {
+      w.cd = weaponCooldown(def, w.tier);
+      if (def.type === 'melee') startMelee(w, def, target, range);
+      else fireRanged(w, def, target, range);
+    }
+  }
+}
+
+function startMelee(w, def, target, range) {
+  const ang = Math.atan2(target.y - w.by, target.x - w.bx);
+  const dist = Math.hypot(target.x - w.bx, target.y - w.by);
+  w.aim = ang;
+  w.atk = { t: 0, dur: def.thrust, ang, reach: clamp(dist + target.r * 0.3, 30, range), hit: new Set(), peaked: false, px: w.bx, py: w.by };
+  Sfx.play('melee');
+}
+
+function updateMelee(w, def, dt) {
+  const a = w.atk;
+  a.t += dt;
+  const f = Math.min(1, a.t / a.dur);
+  const ext = f < 0.45 ? 1 - Math.pow(1 - f / 0.45, 2) : 1 - Math.pow((f - 0.45) / 0.55, 2);
+  w.ext = ext;
+  const cx = Math.cos(a.ang), cy = Math.sin(a.ang);
+  const reach = a.reach * ext;
+  const tx = w.bx + cx * reach, ty = w.by + cy * reach;
+  if (def.aoe) {
+    if (!a.peaked && f >= 0.45) {
+      a.peaked = true;
+      const R = def.aoe[w.tier];
+      for (const e of W.enemies) {
+        if (e.dead) continue;
+        const lim = R + e.r, dd = d2(tx, ty, e.x, e.y);
+        if (dd > lim * lim) continue;
+        const dl = Math.sqrt(dd) || 1;
+        hitWithWeapon(e, def, w.tier, (e.x - tx) / dl, (e.y - ty) / dl, 1);
+      }
+      W.rings.push({ x: tx, y: ty, r: 10, maxR: R, life: 0.3, max: 0.3, color: def.color, width: 6 });
+      burst(tx, ty, '#d7c4a8', 10, 180);
+      W.shake = Math.max(W.shake, 3);
+      Sfx.play('slam', 0.08);
+    }
+  } else if (f <= 0.8) {
+    for (const e of W.enemies) {
+      if (e.dead || a.hit.has(e)) continue;
+      const lim = def.hitR + e.r;
+      if (segDist2(e.x, e.y, a.px, a.py, tx, ty) < lim * lim) {
+        a.hit.add(e);
+        hitWithWeapon(e, def, w.tier, cx, cy, 1);
+        sparks(e.x - cx * e.r * 0.6, e.y - cy * e.r * 0.6, def.color, 4);
+      }
+    }
+  }
+  a.px = tx; a.py = ty;
+  if (f >= 1) { w.atk = null; w.ext = 0; }
+}
+
+function fireRanged(w, def, target, range) {
+  const P = def.proj;
+  const ang = Math.atan2(target.y - w.by, target.x - w.bx);
+  const multi = run.special.multishot || 0;
+  w.aim = ang; w.recoil = 1;
+  if (P.hitscan) { fireRail(w, def, ang, range, multi); return; }
+  const count = (tierVal(P.count, w.tier) || 1) + multi;
+  const spread = P.spread != null ? P.spread : 0.12 * (count - 1);
+  for (let i = 0; i < count; i++) {
+    let a = ang;
+    if (count > 1) a = ang - spread / 2 + spread * i / (count - 1) + (P.spread ? rand(-0.05, 0.05) : 0);
+    W.bullets.push({
+      x: w.bx + Math.cos(a) * 12, y: w.by + Math.sin(a) * 12,
+      vx: Math.cos(a) * P.speed, vy: Math.sin(a) * P.speed, spd: P.speed,
+      def, tier: w.tier, pierce: P.pierce || 0, maxDist: range * (P.spread ? 1.0 : 1.12) + 10, dist: 0,
+      r: P.size || 4, hit: new Set(), color: def.color,
+      kind: P.boomerang ? 'disc' : P.explode ? 'rocket' : 'bullet',
+      explode: tierVal(P.explode, w.tier) || 0, chain: tierVal(P.chain, w.tier) || 0, slow: tierVal(P.slow, w.tier) || 0,
+      rot: 0, back: false, trailT: 0,
+    });
+  }
+  sparks(w.bx + Math.cos(ang) * 16, w.by + Math.sin(ang) * 16, def.color, 2);
+  Sfx.play(P.explode ? 'rocket' : 'shoot');
+}
+
+function fireRail(w, def, ang, range, multi) {
+  const n = 1 + multi;
+  for (let i = 0; i < n; i++) {
+    const a = ang + (i - (n - 1) / 2) * 0.08;
+    const cx = Math.cos(a), cy = Math.sin(a);
+    const x1 = w.bx, y1 = w.by, x2 = x1 + cx * range, y2 = y1 + cy * range;
+    for (const e of W.enemies) {
+      if (e.dead) continue;
+      const lim = e.r + 7;
+      if (segDist2(e.x, e.y, x1, y1, x2, y2) < lim * lim) hitWithWeapon(e, def, w.tier, cx, cy, 1);
+    }
+    W.beams.push({ x1, y1, x2, y2, life: 0.28, max: 0.28, color: def.color, width: 7 });
+  }
+  W.shake = Math.max(W.shake, 3);
+  Sfx.play('rail', 0.05);
+}
+
+function chainFrom(first, b) {
+  const visited = new Set([first]);
+  let cur = first;
+  for (let i = 0; i < b.chain; i++) {
+    let best = null, bd = 210 * 210;
+    for (const e of W.enemies) {
+      if (e.dead || visited.has(e)) continue;
+      const dd = d2(cur.x, cur.y, e.x, e.y);
+      if (dd < bd) { bd = dd; best = e; }
+    }
+    if (!best) break;
+    visited.add(best);
+    W.beams.push({ x1: cur.x, y1: cur.y, x2: best.x, y2: best.y, life: 0.16, max: 0.16, color: '#9ecbff', width: 2.5, zig: true });
+    hitWithWeapon(best, b.def, b.tier, 0, 0, 0.8);
+    cur = best;
+  }
+  Sfx.play('zap');
+}
+
+function explodeBullet(b) {
+  const crit = Math.random() * 100 < critChance(b.def);
+  let dmg = weaponDamage(b.def, b.tier);
+  if (crit) dmg *= b.def.critMult || 2;
+  explode(b.x, b.y, b.explode, Math.max(1, Math.round(dmg)), { crit, lifesteal: true });
+}
+
+function updateBullets(dt) {
+  const p = W.player;
+  for (const b of W.bullets) {
+    if (b.dead) continue;
+    if (b.kind === 'disc') {
+      b.rot += dt * 18;
+      if (!b.back && b.dist >= b.maxDist) { b.back = true; b.hit.clear(); }
+      if (b.back) {
+        const dx = p.x - b.x, dy = p.y - b.y, dd = Math.hypot(dx, dy) || 1;
+        b.vx = dx / dd * b.spd * 1.15; b.vy = dy / dd * b.spd * 1.15;
+        if (dd < p.r + 10 || b.dist > b.maxDist * 4) { b.dead = true; continue; }
+      }
+    } else if (b.kind === 'rocket') {
+      b.trailT -= dt;
+      if (b.trailT <= 0 && W.particles.length < 600) {
+        b.trailT = 0.025;
+        W.particles.push({ x: b.x, y: b.y, vx: rand(-25, 25), vy: rand(-25, 25), life: 0.4, max: 0.4, size: rand(3, 5), color: '#ffb74d', drag: 2 });
+      }
+    }
+    b.x += b.vx * dt; b.y += b.vy * dt; b.dist += b.spd * dt;
+    if (b.kind !== 'disc' && b.dist > b.maxDist) { if (b.explode) explodeBullet(b); b.dead = true; continue; }
+    if (b.x < -60 || b.y < -60 || b.x > ARENA.w + 60 || b.y > ARENA.h + 60) { b.dead = true; continue; }
+    for (const e of W.enemies) {
+      if (e.dead || b.hit.has(e) || e.spawnT > 0.15) continue;
+      const lim = e.r + b.r;
+      if (d2(b.x, b.y, e.x, e.y) > lim * lim) continue;
+      b.hit.add(e);
+      if (b.explode) { explodeBullet(b); b.dead = true; break; }
+      const dl = b.spd || 1;
+      if (b.fixed) damageEnemy(e, b.fixed, { kx: b.vx / dl * 3, ky: b.vy / dl * 3 });
+      else hitWithWeapon(e, b.def, b.tier, b.vx / dl, b.vy / dl, 1);
+      if (b.slow) { e.slow = 1.6; e.slowAmt = Math.max(e.slowAmt, b.slow); }
+      if (b.chain) chainFrom(e, b);
+      sparks(b.x, b.y, b.color, 3);
+      if (b.pierce-- <= 0) { b.dead = true; break; }
+    }
+  }
+  W.bullets = W.bullets.filter(b => !b.dead);
+}
+
+/* ---------------- 炮塔 / 地雷 / 无人机 ---------------- */
+const TURRET_RANGE = 420;
+function placeTurret() {
+  const p = W.player, a = rand(0, TAU), dd = rand(80, 160);
+  W.turrets.push({
+    x: clamp(p.x + Math.cos(a) * dd, 40, ARENA.w - 40), y: clamp(p.y + Math.sin(a) * dd, 40, ARENA.h - 40),
+    cd: rand(0.3, 1), aim: rand(0, TAU), recoil: 0, t: 0,
+  });
+}
+
+function updateStructures(dt) {
+  const p = W.player, sp = run.special;
+  for (const t of W.turrets) {
+    t.cd -= dt; t.t += dt;
+    t.recoil = Math.max(0, t.recoil - dt * 6);
+    const tg = nearestEnemy(t.x, t.y, TURRET_RANGE);
+    if (!tg) continue;
+    const a = Math.atan2(tg.y - t.y, tg.x - t.x);
+    t.aim = lerpAngle(t.aim, a, Math.min(1, dt * 12));
+    if (t.cd <= 0) {
+      t.cd = 1.0; t.recoil = 1;
+      const spd = 680;
+      W.bullets.push({
+        x: t.x + Math.cos(a) * 16, y: t.y + Math.sin(a) * 16, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, spd,
+        fixed: structDamage(4, 1.2), pierce: 0, maxDist: TURRET_RANGE * 1.1, dist: 0, r: 4, hit: new Set(),
+        color: '#80deea', kind: 'bullet', explode: 0, chain: 0, slow: 0,
+      });
+      Sfx.play('shoot');
+    }
+  }
+  if (sp.mine) {
+    W.mineT -= dt;
+    if (W.mineT <= 0) {
+      W.mineT = 4.5 / sp.mine;
+      if (W.mines.length < 24) {
+        const a = rand(0, TAU), dd = rand(30, 140);
+        W.mines.push({ x: clamp(p.x + Math.cos(a) * dd, 20, ARENA.w - 20), y: clamp(p.y + Math.sin(a) * dd, 20, ARENA.h - 20), arm: 0.7, t: 0 });
+      }
+    }
+  }
+  for (const m of W.mines) {
+    m.t += dt;
+    if (m.arm > 0) { m.arm -= dt; continue; }
+    for (const e of W.enemies) {
+      if (e.dead) continue;
+      const lim = e.r + 14;
+      if (d2(m.x, m.y, e.x, e.y) < lim * lim) { m.dead = true; explode(m.x, m.y, 85, structDamage(10, 1.5), { color: '#ffd54f' }); break; }
+    }
+  }
+  W.mines = W.mines.filter(m => !m.dead);
+  const n = sp.drone || 0;
+  W.dronePos.length = 0;
+  if (n) {
+    W.droneAng += dt * 2.6;
+    const dmg = structDamage(3, 0.8);
+    for (let i = 0; i < n; i++) {
+      const a = W.droneAng + i * TAU / n;
+      const x = p.x + Math.cos(a) * 80, y = p.y + Math.sin(a) * 80;
+      W.dronePos.push({ x, y, a });
+      for (const e of W.enemies) {
+        if (e.dead) continue;
+        const lim = e.r + 11;
+        if (d2(x, y, e.x, e.y) < lim * lim && W.time - (e.droneT || -9) > 0.4) {
+          e.droneT = W.time;
+          damageEnemy(e, dmg, { kx: -Math.sin(a) * 4, ky: Math.cos(a) * 4 });
+          sparks(x, y, '#80deea', 3);
+        }
+      }
+    }
+  }
+}
+
+/* ---------------- 掉落物 ---------------- */
+function spawnDust(x, y, v) {
+  const pieces = Math.min(v, 4);
+  let remain = v;
+  for (let i = 0; i < pieces; i++) {
+    const val = i === pieces - 1 ? remain : Math.floor(v / pieces);
+    remain -= val;
+    if (W.pickups.length > 320) {
+      const t = pick(W.pickups);
+      if (t.kind === 'dust') { t.v += val; continue; }
+    }
+    const a = rand(0, TAU), s = rand(40, 140);
+    W.pickups.push({ kind: 'dust', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, v: val, t: 0, mag: false, sp: 0, bob: rand(0, TAU) });
+  }
+}
+function spawnPickup(x, y, kind) {
+  const a = rand(0, TAU), s = rand(30, 90);
+  W.pickups.push({ kind, x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, v: 1, t: 0, mag: false, sp: 0, bob: rand(0, TAU) });
+}
+
+function updatePickups(dt) {
+  const p = W.player, R = pickupRadius(), R2 = R * R, full = p.hp >= run.stats.maxHp;
+  for (const k of W.pickups) {
+    k.t += dt;
+    if (!k.mag) {
+      k.x += k.vx * dt; k.y += k.vy * dt;
+      const f = Math.exp(-6 * dt); k.vx *= f; k.vy *= f;
+      k.x = clamp(k.x, 8, ARENA.w - 8); k.y = clamp(k.y, 8, ARENA.h - 8);
+      if (p.dead) continue;
+      const near = k.t > 0.3 && d2(k.x, k.y, p.x, p.y) < R2;
+      if (k.kind === 'battery') { if (near && !full) k.mag = true; }
+      else if (W.ending || W.bossDead || near) k.mag = true;
+    } else if (!p.dead) {
+      const dx = p.x - k.x, dy = p.y - k.y, dd = Math.hypot(dx, dy) || 1;
+      k.sp += (W.ending || W.bossDead ? 2600 : 1600) * dt;
+      const mv = Math.min(dd, (k.sp + 150) * dt);
+      k.x += dx / dd * mv; k.y += dy / dd * mv;
+      if (dd < p.r + 6) { collect(k, false); k.dead = true; }
+    }
+  }
+  W.pickups = W.pickups.filter(k => !k.dead);
+}
+
+function collect(k, silent) {
+  if (k.kind === 'dust') {
+    run.stardust += k.v; run.totalDust += k.v;
+    gainXP(k.v);
+    if (!silent) {
+      Sfx.play('pickup');
+      if (run.special.pickupHeal && Math.random() < 0.08 * run.special.pickupHeal) heal(1);
+    }
+  } else if (k.kind === 'battery') {
+    if (!silent) { heal(3 + Math.floor(run.stats.maxHp * 0.1)); Sfx.play('heal'); }
+  } else if (k.kind === 'crate') {
+    const id = randomItemId(rollRarity());
+    addItem(id);
+    run.crateLog.push(id);
+    if (!silent) {
+      const it = ITEMS[id];
+      addText(W.player.x, W.player.y - 48, `获得「${it.name}」`, TIER_COLORS[it.rarity - 1], 17, 1.6);
+      Sfx.play('crate', 0);
+    }
+  }
+}
+
+function gainXP(v) {
+  run.xp += v;
+  while (run.xp >= xpForLevel(run.level)) {
+    run.xp -= xpForLevel(run.level);
+    run.level++; run.pendingLevels++;
+    run.bonus.maxHp = (run.bonus.maxHp || 0) + 1;
+    recomputeStats();
+    if (W && !W.demo && W.player && !W.player.dead && G.state === 'playing') {
+      const p = W.player;
+      p.hp = Math.min(run.stats.maxHp, p.hp + 1);
+      addText(p.x, p.y - 44, '升级！', '#7CFFB2', 20);
+      W.rings.push({ x: p.x, y: p.y, r: 18, maxR: 70, life: 0.5, max: 0.5, color: '#7CFFB2', width: 4 });
+      Sfx.play('levelup', 0.1);
+    }
+  }
+}
+
+/* ---------------- 特效 ---------------- */
+function burst(x, y, color, n, sp = 180) {
+  for (let i = 0; i < n && W.particles.length < 600; i++) {
+    const a = rand(0, TAU), s = rand(sp * 0.3, sp), l = rand(0.25, 0.6);
+    W.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: l, max: l, size: rand(2, 4.5), color, drag: 4 });
+  }
+}
+function sparks(x, y, color, n) { burst(x, y, color, n, 120); }
+function addText(x, y, s, color, size, life = 0.75) {
+  if (W.texts.length > 120) W.texts.shift();
+  W.texts.push({ x, y, s, color, size, life, max: life });
+}
+function updateEffects(dt) {
+  for (const q of W.particles) {
+    q.life -= dt;
+    const f = Math.exp(-q.drag * dt);
+    q.vx *= f; q.vy *= f; q.x += q.vx * dt; q.y += q.vy * dt;
+  }
+  W.particles = W.particles.filter(q => q.life > 0);
+  for (const t of W.texts) { t.life -= dt; t.y -= 38 * dt; }
+  W.texts = W.texts.filter(t => t.life > 0);
+  for (const r of W.rings) r.life -= dt;
+  W.rings = W.rings.filter(r => r.life > 0);
+  for (const b of W.beams) b.life -= dt;
+  W.beams = W.beams.filter(b => b.life > 0);
+}
+
+/* ---------------- 标题界面背景（演示用虫群） ---------------- */
+export function makeDemoWorld() {
+  setArenaForScreen(G.VW, G.VH);
+  setW({
+    demo: true, time: 0, enemies: [], newEnemies: [], bullets: [], ebullets: [], pickups: [], markers: [],
+    particles: [], texts: [], rings: [], beams: [], turrets: [], mines: [], dronePos: [], shake: 0,
+    player: { x: ARENA.w / 2, y: ARENA.h / 2, r: 17, dead: true }, tx: ARENA.w / 2, ty: ARENA.h / 2,
+  });
+  const types = ['crawler', 'crawler', 'crawler', 'darter', 'darter', 'spitter', 'brute', 'charger', 'splitter', 'mini'];
+  for (let i = 0; i < 30; i++) {
+    const type = pick(types), d = ENEMIES[type];
+    W.enemies.push({
+      type, d, x: rand(60, ARENA.w - 60), y: rand(60, ARENA.h - 60), r: d.r, hp: 1, maxHp: 1,
+      spd: d.spd * rand(0.4, 0.7), vx: 0, vy: 0, kx: 0, ky: 0, flash: 0, slow: 0, slowAmt: 0,
+      t: rand(0, 10), seed: rand(0, TAU), cd: 5, state: 'move', cx: 1, cy: 0, face: 0, spawnT: 0, phase: 1,
+      ox: rand(-200, 200), oy: rand(-200, 200),
+    });
+  }
+  updateCamera(0, W.tx, W.ty, true);
+}
+export function updateDemo(dt) {
+  W.time += dt;
+  const t = W.time * 0.25;
+  const portrait = ARENA.h > ARENA.w;
+  W.tx = ARENA.w / 2 + Math.sin(t) * (portrait ? 250 : 420);
+  W.ty = ARENA.h / 2 + Math.sin(t * 1.7) * (portrait ? 420 : 260);
+  for (const e of W.enemies) {
+    e.t += dt;
+    const gx = W.tx + e.ox, gy = W.ty + e.oy;
+    const dx = gx - e.x, dy = gy - e.y, d = Math.hypot(dx, dy) || 1;
+    const sp = d > 30 ? e.spd : 0;
+    e.vx = dx / d * sp; e.vy = dy / d * sp;
+    e.x += e.vx * dt; e.y += e.vy * dt;
+    if (sp > 0) e.face = Math.atan2(dy, dx);
+  }
+  separate();
+  updateCamera(dt, W.tx, W.ty);
+}

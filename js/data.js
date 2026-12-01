@@ -1,0 +1,251 @@
+/* =========================================================
+ *  星屑拾荒者 · 数据表
+ *  角色 / 武器 / 道具 / 敌人 / 波次参数都在这里。
+ *  想调数值平衡，基本只需要改这个文件。
+ * ========================================================= */
+
+/* 战场尺寸：竖屏用竖长战场，横屏（电脑网页）用横向战场 */
+export const ARENA = { w: 1000, h: 1500 };
+export function setArenaForScreen(vw, vh) {
+  if (vh >= vw) { ARENA.w = 1000; ARENA.h = 1500; }
+  else { ARENA.w = 1600; ARENA.h = 1050; }
+}
+
+export const MAX_WAVE = 20;
+export const MAX_ENEMIES = 220;
+
+export const TIER_COLORS = ['#d7dde3', '#4fc3f7', '#b57bff', '#ff9b3d'];
+export const TIER_NAMES = ['普通', '稀有', '史诗', '传说'];
+export const TIER_ROMAN = ['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ'];
+
+export const DIFFICULTIES = {
+  easy:   { name: '轻松', hp: 0.75, dmg: 0.7, rate: 0.85, desc: '敌人更脆弱，适合熟悉玩法' },
+  normal: { name: '标准', hp: 1.0,  dmg: 1.0, rate: 1.0,  desc: '推荐的平衡体验' },
+  hard:   { name: '噩梦', hp: 1.35, dmg: 1.4, rate: 1.15, desc: '敌人更多更强，考验构筑' },
+};
+
+/* ---------------- 属性 ---------------- */
+export const BASE_STATS = { maxHp: 10 };
+
+export const STAT_DEFS = [
+  { key: 'maxHp',       label: '最大生命' },
+  { key: 'regen',       label: '生命再生' },
+  { key: 'lifesteal',   label: '生命窃取', pct: true },
+  { key: 'dmgPct',      label: '伤害',     pct: true },
+  { key: 'melee',       label: '近战伤害' },
+  { key: 'ranged',      label: '远程伤害' },
+  { key: 'engineering', label: '工程学' },
+  { key: 'atkSpd',      label: '攻击速度', pct: true },
+  { key: 'crit',        label: '暴击率',   pct: true },
+  { key: 'range',       label: '射程' },
+  { key: 'armor',       label: '护甲' },
+  { key: 'dodge',       label: '闪避',     pct: true },
+  { key: 'speed',       label: '移动速度', pct: true },
+  { key: 'luck',        label: '幸运' },
+  { key: 'harvest',     label: '收获' },
+  { key: 'pickup',      label: '拾取范围', pct: true },
+];
+export const STAT_BY_KEY = {};
+STAT_DEFS.forEach(d => { STAT_BY_KEY[d.key] = d; });
+
+export function statTip(key, v) {
+  switch (key) {
+    case 'maxHp': return '生命值上限，每波开始时生命回满';
+    case 'regen': return v > 0 ? `每秒回复 ${(v * 0.1).toFixed(1)} 点生命` : '不会自动回复生命';
+    case 'lifesteal': return `每次命中有 ${Math.max(0, v)}% 几率回复 1 点生命（每秒最多 10 次）`;
+    case 'dmgPct': return `所有武器伤害 ${v >= 0 ? '+' : ''}${v}%`;
+    case 'melee': return '按武器系数为近战武器增加伤害';
+    case 'ranged': return '按武器系数为远程武器增加伤害';
+    case 'engineering': return '提升炮塔、地雷、无人机的伤害';
+    case 'atkSpd': return `攻击频率 ×${Math.max(0.25, 1 + v / 100).toFixed(2)}`;
+    case 'crit': return `暴击率 ${v}%（暴击默认造成 2 倍伤害）`;
+    case 'range': return '增加远程武器射程，近战武器获得一半';
+    case 'armor': {
+      const m = v >= 0 ? 1 / (1 + v / 15) : 1 - v / 15;
+      if (v === 0) return '护甲为 0，不减免伤害';
+      return v > 0 ? `受到的伤害 -${Math.round((1 - m) * 100)}%` : `受到的伤害 +${Math.round((m - 1) * 100)}%`;
+    }
+    case 'dodge': return `${Math.min(60, Math.max(0, v))}% 几率闪避伤害（上限 60%）`;
+    case 'speed': return `移动速度 ×${Math.max(0.35, 1 + v / 100).toFixed(2)}`;
+    case 'luck': return '提高商店高品质商品、补给箱和电池的出现率';
+    case 'harvest': return v >= 0 ? `每波结束时获得 ${Math.round(v)} 星屑和经验` : `每波结束时失去 ${Math.round(-v)} 星屑`;
+    case 'pickup': return '吸取星屑的范围';
+  }
+  return '';
+}
+
+/* 升级时可选的属性强化：[普通, 稀有, 史诗, 传说] */
+export const LEVELUP_POOL = {
+  maxHp:       [3, 6, 9, 12],
+  regen:       [2, 3, 4, 5],
+  lifesteal:   [1, 2, 3, 4],
+  dmgPct:      [5, 8, 12, 16],
+  melee:       [1, 2, 3, 4],
+  ranged:      [1, 2, 3, 4],
+  engineering: [1, 2, 3, 4],
+  atkSpd:      [5, 10, 15, 20],
+  crit:        [3, 5, 7, 9],
+  range:       [15, 30, 45, 60],
+  armor:       [1, 2, 3, 4],
+  dodge:       [3, 6, 9, 12],
+  speed:       [3, 6, 9, 12],
+  luck:        [5, 10, 15, 20],
+  harvest:     [5, 8, 10, 12],
+};
+
+/* ---------------- 角色 ---------------- */
+export const CHARACTERS = [
+  { id: 'rivet', name: '铆钉', title: '均衡型', color: '#4dd0e1', accent: '#ffe066',
+    stats: {}, weapon: 'nailgun', notes: ['没有短板，也没有特长', '推荐第一次游玩'] },
+  { id: 'canister', name: '铁罐', title: '重装型', color: '#9fb3bf', accent: '#ff7043',
+    stats: { maxHp: 8, armor: 3, melee: 3, speed: -10, dodge: -5 }, weapon: 'hammer', notes: ['皮糙肉厚，适合近战硬拼'] },
+  { id: 'cyclops', name: '独眼', title: '狙击型', color: '#8e6cd8', accent: '#ff4d6d', eye: 'one',
+    stats: { range: 80, crit: 10, dmgPct: 20, atkSpd: -10 }, weapon: 'railgun', maxWeapons: 4, notes: ['只能装备 4 把武器'] },
+  { id: 'spark', name: '火花', title: '疾风型', color: '#ffca28', accent: '#29b6f6',
+    stats: { speed: 20, dodge: 10, atkSpd: 10, maxHp: -3 }, weapon: 'arc', notes: ['跑得快，打得快，但很脆'] },
+  { id: 'magnet', name: '磁石', title: '拾荒型', color: '#66bb6a', accent: '#ff5252',
+    stats: { harvest: 10, pickup: 100, luck: 20, dmgPct: -15 }, weapon: 'wrench', discount: 0.1, notes: ['商店价格 -10%', '前期弱，后期富'] },
+  { id: 'cog', name: '齿轮', title: '工程型', color: '#ff8a65', accent: '#80deea',
+    stats: { engineering: 5, dmgPct: -10 }, weapon: 'wrench', items: ['turret'], notes: ['开局自带一座哨戒炮塔'] },
+  { id: 'furnace', name: '熔炉', title: '狂战型', color: '#e53950', accent: '#ffab40',
+    stats: { lifesteal: 8, atkSpd: 15, melee: 2, armor: -3, regen: -2 }, weapon: 'chainsaw', notes: ['靠吸血在虫群里续命'] },
+];
+
+/* ---------------- 武器 ----------------
+ * dmg / cd 为 [Ⅰ, Ⅱ, Ⅲ, Ⅳ] 四个品质的数值
+ * scale：属性加成系数（近战伤害 / 远程伤害 / 工程学）
+ */
+export const WEAPONS = {
+  wrench:   { name: '扳手', type: 'melee', color: '#cfd8dc',
+              dmg: [10, 16, 25, 40], cd: [0.95, 0.88, 0.8, 0.7], range: 95, hitR: 20, thrust: 0.24,
+              scale: { melee: 1.0 }, knock: 10, price: 14, desc: '结实耐用的近战工具' },
+  chainsaw: { name: '链锯', type: 'melee', color: '#ffcc80',
+              dmg: [3, 5, 8, 12], cd: [0.24, 0.22, 0.2, 0.17], range: 72, hitR: 18, thrust: 0.14,
+              scale: { melee: 0.4 }, knock: 2, price: 16, desc: '高速连续切割' },
+  hammer:   { name: '液压锤', type: 'melee', color: '#ff8a65',
+              dmg: [20, 34, 54, 85], cd: [1.7, 1.6, 1.48, 1.35], range: 100, hitR: 22, thrust: 0.34, aoe: [60, 66, 72, 80],
+              scale: { melee: 1.5 }, knock: 30, price: 20, desc: '落点产生冲击波，造成范围伤害' },
+  blade:    { name: '等离子刃', type: 'melee', color: '#80d8ff',
+              dmg: [7, 11, 17, 27], cd: [0.66, 0.6, 0.55, 0.48], range: 92, hitR: 18, thrust: 0.2,
+              scale: { melee: 0.8 }, critBonus: 15, critMult: 2.5, knock: 4, price: 18, desc: '锋利，容易打出高额暴击' },
+  harpoon:  { name: '鱼叉', type: 'melee', color: '#a5d6a7',
+              dmg: [11, 18, 28, 44], cd: [1.15, 1.08, 1.0, 0.9], range: 165, hitR: 16, thrust: 0.3,
+              scale: { melee: 1.0 }, knock: 14, price: 18, desc: '超长距离突刺，贯穿路径上的敌人' },
+  nailgun:  { name: '钉枪', type: 'ranged', color: '#ffe082',
+              dmg: [5, 8, 12, 18], cd: [0.55, 0.5, 0.45, 0.38], range: 380,
+              scale: { ranged: 1.0 }, knock: 3, price: 14, proj: { speed: 720, pierce: 0, size: 4 }, desc: '射速稳定的基础射击武器' },
+  arc:      { name: '电弧手枪', type: 'ranged', color: '#82b1ff',
+              dmg: [6, 9, 13, 20], cd: [0.8, 0.75, 0.7, 0.62], range: 340,
+              scale: { ranged: 0.8 }, knock: 2, price: 18, proj: { speed: 820, pierce: 0, size: 4, chain: [1, 2, 3, 4] }, desc: '命中后电流在敌人之间跳跃' },
+  shotgun:  { name: '霰弹枪', type: 'ranged', color: '#ffab91',
+              dmg: [4, 6, 9, 13], cd: [1.2, 1.12, 1.04, 0.95], range: 250,
+              scale: { ranged: 0.6 }, knock: 9, price: 20, proj: { speed: 640, pierce: 1, size: 3.5, count: [4, 5, 6, 7], spread: 0.55 }, desc: '近距离扇形散射' },
+  railgun:  { name: '磁轨炮', type: 'ranged', color: '#ea80fc',
+              dmg: [25, 42, 66, 105], cd: [2.1, 2.0, 1.85, 1.7], range: 620,
+              scale: { ranged: 1.8 }, knock: 16, price: 26, proj: { hitscan: true }, desc: '瞬间贯穿直线上的所有敌人' },
+  rocket:   { name: '火箭筒', type: 'ranged', color: '#ff7043',
+              dmg: [14, 24, 38, 58], cd: [1.8, 1.7, 1.6, 1.45], range: 420,
+              scale: { ranged: 1.0 }, knock: 12, price: 24, proj: { speed: 430, pierce: 0, size: 6, explode: [70, 75, 82, 90] }, desc: '命中后爆炸，造成范围伤害' },
+  disc:     { name: '回旋飞盘', type: 'ranged', color: '#b2ff59',
+              dmg: [8, 13, 20, 31], cd: [1.3, 1.2, 1.1, 1.0], range: 300,
+              scale: { ranged: 0.7, melee: 0.4 }, knock: 6, price: 20, proj: { speed: 540, pierce: 999, size: 9, boomerang: true }, desc: '飞出后折返，往返都能造成伤害' },
+  frost:    { name: '冷凝枪', type: 'ranged', color: '#84ffff',
+              dmg: [4, 6, 9, 14], cd: [0.42, 0.4, 0.37, 0.33], range: 300,
+              scale: { ranged: 0.5 }, knock: 1, price: 18, proj: { speed: 600, pierce: 0, size: 4, slow: [0.3, 0.35, 0.4, 0.5] }, desc: '命中使敌人减速' },
+};
+export const WEAPON_PRICE_MUL = [1, 1.9, 3.4, 6];
+
+/* ---------------- 道具 ----------------
+ * rarity：1 普通 / 2 稀有 / 3 史诗 / 4 传说
+ * mods：属性改动；special：特殊效果（在 core.js 里实现）
+ */
+export const ITEMS = {
+  battery:   { name: '备用电池', rarity: 1, price: 12, mods: { maxHp: 3 } },
+  grease:    { name: '润滑油', rarity: 1, price: 14, mods: { atkSpd: 6 } },
+  scope:     { name: '瞄准镜', rarity: 1, price: 12, mods: { range: 25 } },
+  plate:     { name: '铁皮护板', rarity: 1, price: 15, mods: { armor: 2, speed: -2 } },
+  spring:    { name: '弹簧鞋', rarity: 1, price: 13, mods: { speed: 5 } },
+  clover:    { name: '四叶草', rarity: 1, price: 14, mods: { luck: 10 } },
+  gloves:    { name: '战术手套', rarity: 1, price: 14, mods: { melee: 2 } },
+  ammo:      { name: '穿甲弹', rarity: 1, price: 14, mods: { ranged: 2 } },
+  toolbox:   { name: '工具箱', rarity: 1, price: 14, mods: { engineering: 2 } },
+  magnet:    { name: '小磁铁', rarity: 1, price: 10, mods: { pickup: 30 } },
+  bandage:   { name: '纳米绷带', rarity: 1, price: 13, mods: { regen: 2 } },
+  fang:      { name: '吸血獠牙', rarity: 1, price: 15, mods: { lifesteal: 2 } },
+  seed:      { name: '星屑种子', rarity: 1, price: 15, mods: { harvest: 5 } },
+  coffee:    { name: '浓缩咖啡', rarity: 1, price: 12, mods: { atkSpd: 10, regen: -1 } },
+  lens:      { name: '碎裂透镜', rarity: 1, price: 14, mods: { crit: 3 } },
+  feather:   { name: '轻羽', rarity: 1, price: 13, mods: { dodge: 3 } },
+  whetstone: { name: '磨刀石', rarity: 1, price: 15, mods: { dmgPct: 4, speed: -1 } },
+
+  turret:    { name: '哨戒炮塔', rarity: 2, price: 30, mods: { engineering: 1 }, special: { turret: 1 }, desc: '每波开始时在附近部署一座自动炮塔（伤害随工程学提升）' },
+  mine:      { name: '地雷投放器', rarity: 2, price: 28, mods: {}, special: { mine: 1 }, desc: '定期在身边布雷，敌人踩中即爆炸（伤害随工程学提升）' },
+  drone:     { name: '环绕无人机', rarity: 2, price: 32, mods: {}, special: { drone: 1 }, desc: '一架无人机环绕你飞行，撞击敌人（伤害随工程学提升）' },
+  adrenaline:{ name: '肾上腺素', rarity: 2, price: 26, mods: { dmgPct: 5, speed: 5, atkSpd: 5 } },
+  piggy:     { name: '储蓄芯片', rarity: 2, price: 25, mods: {}, special: { interest: 1 }, desc: '每波结束获得当前星屑 10% 的利息（最多 20）' },
+  helmet:    { name: '钛合金头盔', rarity: 2, price: 28, mods: { armor: 3, maxHp: 3, speed: -3 } },
+  regenCore: { name: '再生核心', rarity: 2, price: 28, mods: { regen: 4, maxHp: 2 } },
+  spikes:    { name: '尖刺外壳', rarity: 2, price: 26, mods: { armor: 1 }, special: { thorns: 1 }, desc: '被敌人撞到时，对其反弹伤害' },
+  bloodbag:  { name: '血包', rarity: 2, price: 27, mods: { lifesteal: 2 }, special: { pickupHeal: 1 }, desc: '拾取星屑时有 8% 几率回复 1 点生命' },
+  goggles:   { name: '夜视仪', rarity: 2, price: 28, mods: { crit: 5, range: 20 } },
+  powder:    { name: '火药桶', rarity: 2, price: 30, mods: { dmgPct: 3 }, special: { boom: 1 }, desc: '敌人死亡时有 15% 几率爆炸，伤及周围敌人' },
+  jetpack:   { name: '推进背包', rarity: 2, price: 27, mods: { speed: 8, dodge: 3 } },
+  scrapbag:  { name: '拾荒袋', rarity: 2, price: 24, mods: { pickup: 20 }, special: { doubleDrop: 1 }, desc: '敌人有 10% 几率掉落双倍星屑' },
+  berserk:   { name: '狂暴芯片', rarity: 2, price: 27, mods: { dmgPct: 12, armor: -2 } },
+
+  reactor:   { name: '微型反应堆', rarity: 3, price: 55, mods: { dmgPct: 12, atkSpd: 8, maxHp: -3 } },
+  exo:       { name: '外骨骼', rarity: 3, price: 52, mods: { melee: 5, armor: 2, speed: 3 } },
+  barrel:    { name: '精密枪管', rarity: 3, price: 52, mods: { ranged: 5, range: 40 } },
+  phoenix:   { name: '凤凰羽', rarity: 3, price: 60, mods: {}, special: { revive: 1 }, max: 2, desc: '死亡时消耗此道具，满血复活并震退周围敌人' },
+  medbay:    { name: '急救舱', rarity: 3, price: 50, mods: { maxHp: 8, regen: 3 } },
+  luckycat:  { name: '招财猫', rarity: 3, price: 50, mods: { luck: 25, harvest: 8 } },
+  overclock: { name: '超频模块', rarity: 3, price: 48, mods: { atkSpd: 18, regen: -2 } },
+  rage:      { name: '绝境协议', rarity: 3, price: 45, mods: { maxHp: 3 }, special: { rage: 1 }, desc: '生命低于 50% 时，伤害 +30%' },
+  shieldgen: { name: '护盾发生器', rarity: 3, price: 55, mods: { armor: 2 }, special: { shield: 1 }, desc: '每 8 秒充能一层护盾，抵挡一次伤害' },
+  medal:     { name: '战意徽章', rarity: 3, price: 50, mods: {}, special: { killStack: 1 }, desc: '本波每击杀一个敌人，伤害 +0.3%（最多 +35%）' },
+
+  starcore:  { name: '星核碎片', rarity: 4, price: 95, mods: { dmgPct: 15, maxHp: 10, speed: 5, luck: 15 } },
+  twinEngine:{ name: '双生引擎', rarity: 4, price: 100, mods: { atkSpd: 30, speed: 10, armor: -3 } },
+  hydra:     { name: '九头蛇弹匣', rarity: 4, price: 110, mods: { ranged: 3 }, special: { multishot: 1 }, desc: '远程武器每次多发射 1 枚弹丸' },
+  titan:     { name: '泰坦装甲', rarity: 4, price: 100, mods: { armor: 8, maxHp: 15, speed: -8 } },
+  crown:     { name: '血族王冠', rarity: 4, price: 105, mods: { lifesteal: 10, dmgPct: 10, regen: -3 } },
+  midas:     { name: '点金手', rarity: 4, price: 90, mods: { harvest: 25 }, special: { doubleDrop: 2 }, desc: '敌人有 20% 几率掉落双倍星屑' },
+};
+
+/* ---------------- 敌人 ----------------
+ * 生命 = (hp + hpPer × (波次-1)) × enemyHpMul(波次)；伤害同理
+ */
+export const ENEMIES = {
+  crawler:  { name: '爬行虫',   hp: 4,    hpPer: 1.8, dmg: 1, dmgPer: 0.4,  spd: 95,  r: 14, drop: 1,  color: '#8bdc5a', dark: '#3f7a26' },
+  mini:     { name: '幼虫',     hp: 2,    hpPer: 0.8, dmg: 1, dmgPer: 0.3,  spd: 125, r: 9,  drop: 1,  color: '#f48fb1', dark: '#a3456b', dropChance: 0.5 },
+  darter:   { name: '疾行虫',   hp: 3,    hpPer: 1.3, dmg: 1, dmgPer: 0.35, spd: 170, r: 11, drop: 1,  color: '#ffb74d', dark: '#b36b12' },
+  spitter:  { name: '吐酸虫',   hp: 8,    hpPer: 2.5, dmg: 1, dmgPer: 0.4,  spd: 80,  r: 15, drop: 1,  color: '#ba68c8', dark: '#6a2c7a', ai: 'ranged' },
+  brute:    { name: '甲壳兽',   hp: 24,   hpPer: 7.5, dmg: 2, dmgPer: 0.55, spd: 60,  r: 24, drop: 3,  color: '#4db6ac', dark: '#1f6b63', knockRes: 0.6 },
+  charger:  { name: '冲锋犀',   hp: 14,   hpPer: 4.2, dmg: 2, dmgPer: 0.5,  spd: 72,  r: 17, drop: 2,  color: '#ef5350', dark: '#8e1f1d', ai: 'charger', knockRes: 0.3 },
+  splitter: { name: '分裂囊',   hp: 12,   hpPer: 3.2, dmg: 1, dmgPer: 0.4,  spd: 78,  r: 18, drop: 2,  color: '#f06292', dark: '#9c2a55', split: 3 },
+  hive:     { name: '孵化巢',   hp: 55,   hpPer: 13,  dmg: 1, dmgPer: 0.35, spd: 28,  r: 26, drop: 5,  color: '#a1887f', dark: '#5d4037', ai: 'hive', knockRes: 1 },
+  elite:    { name: '重甲虫卫', hp: 600,  hpPer: 60,  dmg: 3, dmgPer: 0.7,  spd: 70,  r: 40, drop: 25, color: '#ffd740', dark: '#a07800', ai: 'elite', knockRes: 1, bar: true, noDropScale: true },
+  queen:    { name: '星屑虫后', hp: 4500, hpPer: 0,   dmg: 5, dmgPer: 0,    spd: 65,  r: 62, drop: 0,  color: '#e040fb', dark: '#6a1b9a', ai: 'boss', knockRes: 1, bar: true },
+};
+
+/* 刷怪表：[类型, 权重, 从第几波开始出现] */
+export const SPAWN_TABLE = [
+  ['crawler', 10, 1],
+  ['darter', 5, 2],
+  ['spitter', 3, 4],
+  ['brute', 2, 5],
+  ['charger', 2.5, 7],
+  ['splitter', 2, 9],
+  ['hive', 0.5, 11],
+];
+/* 精英波：波次 → 精英数量 */
+export const ELITE_WAVES = { 10: 1, 15: 1, 18: 2 };
+
+/* ---------------- 成长曲线 ---------------- */
+export function waveDuration(w) { return w >= MAX_WAVE ? Infinity : Math.min(60, 15 + w * 5); }
+export function spawnRate(w) { return 1.3 + w * 0.3; }                              // 每秒刷怪数
+export function enemyHpMul(w) { return 1 + 0.006 * (w - 1) * (w - 1); }             // 后期敌人生命加速成长
+export function enemyDmgMul(w) { return 1 + 0.0025 * (w - 1) * (w - 1); }           // 后期敌人伤害加速成长
+export function priceMul(w) { return 1 + 0.12 * (w - 1) + 0.002 * (w - 1) * (w - 1); } // 商店价格随波次上涨
+export function dropRate(w) { return Math.max(0.5, Math.min(1, 1.05 - 0.028 * w)); }   // 普通敌人掉星屑的几率
+export function xpForLevel(lv) { return (lv + 3) * (lv + 3); }                      // 升到下一级所需经验

@@ -1,0 +1,25 @@
+{
+  "description": "星屑拾荒者 · 微信小游戏工程配置（上传前把 appid 换成你自己的小游戏 AppID）",
+  "compileType": "game",
+  "appid": "touristappid",
+  "projectname": "stardust-scavenger",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "postcss": false,
+    "minified": true,
+    "uglifyFileName": false,
+    "uploadWithSourceMap": true
+  },
+  "packOptions": {
+    "ignore": [
+      { "type": "file", "value": "index.html" },
+      { "type": "file", "value": "README.md" },
+      { "type": "folder", "value": "tools" },
+      { "type": "folder", "value": ".claude" }
+    ],
+    "include": []
+  },
+  "condition": {}
+}

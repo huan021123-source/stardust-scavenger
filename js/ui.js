@@ -1,0 +1,780 @@
+/* =========================================================
+ *  星屑拾荒者 · 画布界面
+ *  标题 / 选角 / 说明 / 升级 / 商店 / 暂停 / 结算 / 弹窗 / 提示
+ *  竖屏按单列布局；宽屏（电脑网页）自动改成多列。
+ * ========================================================= */
+import {
+  MAX_WAVE, TIER_COLORS, TIER_NAMES, TIER_ROMAN, DIFFICULTIES, STAT_DEFS, STAT_BY_KEY, statTip,
+  LEVELUP_POOL, CHARACTERS, WEAPONS, ITEMS,
+} from './data.js';
+import { G } from './state.js';
+import { Sfx } from './audio.js';
+import { storage } from './platform.js';
+import { shuffle, tierVal, clamp, rr } from './util.js';
+import * as core from './core.js';
+import { drawRobot } from './render.js';
+import { C, font, region, button, text, measure, wrap, segLine, dustIcon, panel, overlay, icon, isPressed } from './ui-kit.js';
+
+/* ---------------- 本地纪录 ---------------- */
+const REC_KEY = 'stardust-scavenger-v1';
+export const Records = {
+  load() { try { return JSON.parse(storage.get(REC_KEY) || '{}') || {}; } catch (e) { return {}; } },
+  write(r) { storage.set(REC_KEY, JSON.stringify(r)); },
+  save(win) {
+    const run = G.run, r = this.load();
+    r.best = r.best || {}; r.wins = r.wins || {};
+    r.runs = (r.runs || 0) + 1;
+    r.best[run.char.id] = Math.max(r.best[run.char.id] || 0, run.wave);
+    if (win) r.wins[run.char.id] = (r.wins[run.char.id] || 0) + 1;
+    this.write(r);
+  },
+  setPref(charId, diff) { const r = this.load(); r.lastChar = charId; r.lastDiff = diff; this.write(r); },
+};
+
+/* ---------------- 界面状态 ---------------- */
+export const UI = {
+  screen: 'menu', modal: null, toast: null, t: 0,
+  selChar: 'rivet', selDiff: 'normal', lvChoices: [], endWin: false, statSel: null, itemSel: null,
+};
+
+/* ---------------- 布局 ---------------- */
+function L() {
+  const pad = 12;
+  const LW = Math.min(G.VW - pad * 2, 920);
+  const x0 = (G.VW - LW) / 2;
+  let top = G.safeTop + 12;
+  if (G.menuBtn) top = Math.max(top, G.menuBtn.bottom + 10);
+  const bottom = G.VH - Math.max(12, G.safeBottom + 8);
+  return { LW, x0, top, bottom, H: bottom - top, wide: LW >= 640, cx: G.VW / 2 };
+}
+
+/* ---------------- 文本内容 ---------------- */
+function fmtStat(key, v) {
+  const d = STAT_BY_KEY[key], n = Math.round(v * 10) / 10;
+  return `${n > 0 ? '+' : ''}${n}${d.pct ? '%' : ''} ${d.label}`;
+}
+const SCALE_NAMES = { melee: '近战', ranged: '远程', engineering: '工程' };
+
+/* 条目：{ segs: [[文字, 颜色], ...] } 单行；{ para, c } 会自动折行 */
+function weaponEntries(id, tier, full) {
+  const d = WEAPONS[id], P = d.proj || {}, sc = d.scale || {}, E = [];
+  const parts = Object.keys(sc).filter(k => sc[k]).map(k => `${SCALE_NAMES[k]}×${sc[k]}`);
+  E.push({ segs: [['伤害 ', C.text], [String(Math.round(core.weaponDamage(d, tier))), C.gold], [parts.length ? ` (${d.dmg[tier]} ${parts.join(' ')})` : '', C.muted]] });
+  E.push({ segs: [[`间隔 ${core.weaponCooldown(d, tier).toFixed(2)}s · 射程 ${Math.round(core.weaponRange(d))}`, C.text]] });
+  const cnt = tierVal(P.count, tier);
+  if (cnt > 1) E.push({ segs: [[`每次发射 ${cnt} 枚`, C.soft]] });
+  if (d.critBonus) E.push({ segs: [[`暴击率 +${d.critBonus}%`, C.soft]] });
+  if (d.critMult && d.critMult !== 2) E.push({ segs: [[`暴击伤害 ×${d.critMult}`, C.soft]] });
+  if (d.aoe) E.push({ segs: [[`冲击波半径 ${d.aoe[tier]}`, C.soft]] });
+  if (P.hitscan || P.pierce >= 99) E.push({ segs: [['无限穿透', C.soft]] });
+  else if (P.pierce) E.push({ segs: [[`穿透 ${P.pierce} 个敌人`, C.soft]] });
+  if (P.chain) E.push({ segs: [[`电流弹跳 ${tierVal(P.chain, tier)} 次`, C.soft]] });
+  if (P.explode) E.push({ segs: [[`爆炸半径 ${tierVal(P.explode, tier)}`, C.soft]] });
+  if (P.slow) E.push({ segs: [[`减速 ${Math.round(tierVal(P.slow, tier) * 100)}%`, C.soft]] });
+  if (P.boomerang) E.push({ segs: [['飞出后折返', C.soft]] });
+  if (full && d.desc) E.push({ para: d.desc, c: C.muted });
+  return E;
+}
+function itemEntries(id) {
+  const it = ITEMS[id], E = [];
+  for (const k in it.mods) { const v = it.mods[k]; E.push({ segs: [[fmtStat(k, v), v > 0 ? C.pos : C.neg]] }); }
+  if (it.desc) E.push({ para: it.desc, c: C.spec });
+  if (it.max) E.push({ para: `最多持有 ${it.max} 个`, c: C.muted });
+  return E;
+}
+function layoutEntries(E, maxW, size) {
+  const out = [];
+  for (const e of E) {
+    if (e.segs) out.push(e.segs);
+    else for (const s of wrap(e.para, maxW, size, 400)) out.push([[s, e.c]]);
+  }
+  return out;
+}
+function ownedItems() { const run = G.run; return Object.keys(run.items).filter(id => run.items[id] > 0); }
+function canCombine(i) {
+  const run = G.run, w = run.weapons[i];
+  return !!w && w.tier < 3 && run.weapons.some((o, k) => k !== i && o.id === w.id && o.tier === w.tier);
+}
+
+/* ---------------- 小部件 ---------------- */
+function card(x, y, w, h, tc, locked) {
+  const g = G.ctx;
+  const gr = g.createLinearGradient(0, y, 0, y + h);
+  gr.addColorStop(0, '#2a2047'); gr.addColorStop(1, '#1c1532');
+  g.fillStyle = gr; rr(g, x, y, w, h, 12); g.fill();
+  g.lineWidth = 2; g.strokeStyle = tc; g.stroke();
+  if (locked) {
+    g.save();
+    if (g.setLineDash) g.setLineDash([6, 4]);
+    g.strokeStyle = C.gold; g.lineWidth = 2;
+    rr(g, x - 3.5, y - 3.5, w + 7, h + 7, 14); g.stroke();
+    g.restore();
+  }
+}
+function iconBox(x, y, s, key) {
+  const g = G.ctx;
+  g.fillStyle = 'rgba(255,255,255,0.07)'; rr(g, x, y, s, s, s * 0.25); g.fill();
+  icon(key, x + s / 2, y + s / 2, s * 0.86);
+}
+function slotBox(x, y, s, tc, dashed) {
+  const g = G.ctx;
+  g.fillStyle = C.deep; rr(g, x, y, s, s, 10); g.fill();
+  g.save();
+  if (dashed && g.setLineDash) g.setLineDash([4, 4]);
+  g.lineWidth = 2; g.strokeStyle = tc; g.stroke();
+  g.restore();
+}
+function chip(s, x, y, c) {
+  const g = G.ctx, w = measure(s, 11, 700) + 12;
+  g.globalAlpha = 0.16; g.fillStyle = c; rr(g, x, y, w, 17, 6); g.fill(); g.globalAlpha = 1;
+  text(s, x + 6, y + 9, 11, c, 'left', 700);
+}
+function badge(s, x, y) {
+  const g = G.ctx, w = measure(s, 10, 800) + 8;
+  g.fillStyle = C.accent; rr(g, x, y, w, 15, 5); g.fill();
+  text(s, x + w / 2, y + 8, 10, '#062019', 'center', 800);
+}
+function itemIcon(id, x, y, s) {
+  const it = ITEMS[id], n = G.run.items[id];
+  slotBox(x, y, s, TIER_COLORS[it.rarity - 1]);
+  icon('i:' + id, x + s / 2, y + s / 2, s * 0.8);
+  if (n > 1) {
+    const g = G.ctx, t = String(n), w = measure(t, 10, 800) + 7;
+    g.fillStyle = '#0d0918'; rr(g, x + s - w + 3, y + s - 12, w, 14, 5); g.fill();
+    g.strokeStyle = C.line2; g.lineWidth = 1; g.stroke();
+    text(t, x + s - w / 2 + 3, y + s - 5, 10, C.text, 'center', 800);
+  }
+}
+function weaponIcon(w, x, y, s) {
+  const d = WEAPONS[w.id], tc = TIER_COLORS[w.tier];
+  slotBox(x, y, s, tc);
+  icon('w:' + w.id, x + s / 2, y + s / 2 - s * 0.03, s * 0.8);
+  text(TIER_ROMAN[w.tier], x + s - 5, y + s - 7, Math.max(9, s * 0.2), tc, 'right', 800);
+}
+/* 一行行排开的标签（自动换行），返回占用高度；measureOnly 时只计算不绘制 */
+function flowTokens(tokens, x, y, maxW, size, lineH, measureOnly) {
+  const g = G.ctx;
+  g.font = font(size, 600);
+  let cx = x, lines = 1;
+  for (const [s, c] of tokens) {
+    const w = g.measureText(s).width;
+    if (cx > x && cx + w > x + maxW) { cx = x; lines++; }
+    if (!measureOnly) text(s, cx, y + (lines - 1) * lineH + lineH / 2, size, c, 'left', 600);
+    cx += w + 12;
+  }
+  return tokens.length ? lines * lineH : 0;
+}
+
+/* ---------------- 提示 ---------------- */
+export function toast(msg, ms = 2000) { UI.toast = { msg, t: ms / 1000 }; }
+function drawToast(dt) {
+  const tt = UI.toast;
+  if (!tt) return;
+  tt.t -= dt;
+  if (tt.t <= 0) { UI.toast = null; return; }
+  const g = G.ctx;
+  const maxW = Math.min(320, G.VW - 48);
+  const lines = wrap(tt.msg, maxW, 13, 500);
+  const w = Math.max(...lines.map(s => measure(s, 13, 500))) + 28, h = lines.length * 18 + 18;
+  const x = G.VW / 2 - w / 2, y = G.VH - G.safeBottom - 96 - h;
+  g.globalAlpha = Math.min(1, tt.t * 4);
+  panel(x, y, w, h, { fill: 'rgba(20,14,36,0.96)', stroke: C.line2, r: 12 });
+  lines.forEach((s, i) => text(s, G.VW / 2, y + 18 + i * 18, 13, C.text, 'center', 500));
+  g.globalAlpha = 1;
+}
+
+/* ---------------- 流程 ---------------- */
+export function toMenu() {
+  G.state = 'menu';
+  core.clearRun();
+  core.makeDemoWorld();
+  UI.screen = 'menu'; UI.modal = null;
+}
+function openCharSelect() {
+  G.state = 'char';
+  core.clearRun();
+  if (!G.W || !G.W.demo) core.makeDemoWorld();
+  UI.screen = 'char'; UI.modal = null;
+}
+function startGame() {
+  Records.setPref(UI.selChar, UI.selDiff);
+  core.newRun(UI.selChar, UI.selDiff);
+  core.startWave();
+}
+function restartRun() {
+  const run = G.run;
+  core.newRun(run.char.id, run.diffKey);
+  core.startWave();
+}
+function showLevelUp() {
+  G.state = 'levelup';
+  UI.screen = 'levelup'; UI.modal = null;
+  UI.lvChoices = shuffle(Object.keys(LEVELUP_POOL)).slice(0, 4).map(k => { const t = core.rollRarity(); return { k, t, v: LEVELUP_POOL[k][t] }; });
+}
+function pickLevel(i) {
+  const run = G.run, c = UI.lvChoices[i];
+  if (!c) return;
+  run.bonus[c.k] = (run.bonus[c.k] || 0) + c.v;
+  core.recomputeStats();
+  run.pendingLevels--;
+  Sfx.play('levelup', 0);
+  if (run.pendingLevels > 0) showLevelUp(); else showShop();
+}
+function showShop() {
+  const run = G.run;
+  G.state = 'shop';
+  UI.screen = 'shop'; UI.modal = null;
+  if (run.crateLog.length) {
+    toast('补给箱获得：' + run.crateLog.map(id => `「${ITEMS[id].name}」`).join(''), 3200);
+    run.crateLog.length = 0;
+  }
+}
+function nextWave() { G.run.wave++; core.startWave(); }
+function toggleMute() { Sfx.toggle(); }
+function confirmBox(msg, onYes) { UI.modal = { type: 'confirm', msg, onYes }; }
+
+/* ---------------- 商店操作 ---------------- */
+function buy(i) {
+  const run = G.run, o = run.shop[i];
+  if (!o || o.sold) return false;
+  if (run.stardust < o.price) { Sfx.play('error', 0); toast('星屑不足'); return false; }
+  if (o.kind === 'weapon') {
+    if (run.weapons.length >= core.maxWeapons()) {
+      const same = run.weapons.find(w => w.id === o.id && w.tier === o.tier && w.tier < 3);
+      if (!same) { Sfx.play('error', 0); toast('武器栏已满：先出售旧武器，或购买同名同品质武器自动合成'); return false; }
+      same.tier++;
+      toast(`${WEAPONS[o.id].name} 合成为${TIER_NAMES[same.tier]}！`);
+    } else run.weapons.push(core.makeWeapon(o.id, o.tier));
+  } else {
+    if (!core.canTakeItem(o.id)) { Sfx.play('error', 0); toast('该道具已达持有上限'); return false; }
+    core.addItem(o.id);
+  }
+  run.stardust -= o.price;
+  o.sold = true; o.locked = false;
+  Sfx.play('buy', 0);
+  return true;
+}
+function reroll() {
+  const run = G.run, p = core.rerollPrice();
+  if (run.stardust < p) { Sfx.play('error', 0); toast('星屑不足'); return; }
+  run.stardust -= p;
+  run.rerolls++;
+  core.rollShop();
+  Sfx.play('click', 0);
+}
+function toggleLock(i) { const o = G.run.shop[i]; if (o && !o.sold) { o.locked = !o.locked; Sfx.play('click', 0); } }
+function combine(i) {
+  if (!canCombine(i)) return;
+  const run = G.run, w = run.weapons[i];
+  const j = run.weapons.findIndex((o, k) => k !== i && o.id === w.id && o.tier === w.tier);
+  run.weapons.splice(j, 1);
+  w.tier++;
+  Sfx.play('levelup', 0);
+  toast(`${WEAPONS[w.id].name} 合成为${TIER_NAMES[w.tier]}！`);
+  UI.modal = { type: 'weapon', i: run.weapons.indexOf(w) };
+}
+function sell(i) {
+  const run = G.run, w = run.weapons[i];
+  if (!w) return;
+  if (run.weapons.length <= 1) { Sfx.play('error', 0); toast('至少要保留一把武器'); return; }
+  run.stardust += core.sellPrice(w);
+  run.weapons.splice(i, 1);
+  UI.modal = null;
+  Sfx.play('sell', 0);
+}
+
+/* 给模拟器 / 调试用 */
+export const actions = { buy, reroll, nextWave, pickLevel, combine, sell, toMenu, startGame, restartRun };
+
+/* =========================================================
+ *  各个界面
+ * ========================================================= */
+function drawMenu() {
+  const g = G.ctx, VW = G.VW, VH = G.VH, l = L();
+  const grd = g.createLinearGradient(0, 0, 0, VH);
+  grd.addColorStop(0, 'rgba(13,9,24,0.35)'); grd.addColorStop(0.55, 'rgba(13,9,24,0.6)'); grd.addColorStop(1, 'rgba(13,9,24,0.93)');
+  g.fillStyle = grd; g.fillRect(0, 0, VW, VH);
+  const cx = VW / 2;
+  let y = Math.max(l.top + 50, VH * 0.22);
+  const ts = Math.min(68, VW / 6.4);
+  g.font = font(ts, 900); g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillText('星屑拾荒者', cx, y + 5);
+  const tg = g.createLinearGradient(0, y - ts / 2, 0, y + ts / 2);
+  tg.addColorStop(0, '#ffffff'); tg.addColorStop(0.45, '#b8fff1'); tg.addColorStop(0.7, '#56f0d2'); tg.addColorStop(1, '#ff79b8');
+  g.fillStyle = tg; g.fillText('星屑拾荒者', cx, y);
+  y += ts * 0.78;
+  text('S T A R D U S T   S C A V E N G E R', cx, y, 11, C.muted, 'center', 700);
+  y += 32;
+  const tagW = Math.min(l.LW - 20, 420);
+  for (const sentence of ['一台小小的拾荒机器人，', '迫降在被虫群占领的荒星。', '收集星屑、武装自己，', '撑过 20 波攻势，击败星屑虫后。']) {
+    for (const s of wrap(sentence, tagW, 14, 400)) { text(s, cx, y, 14, '#d9d2f5', 'center', 400); y += 21; }
+  }
+  y += 18;
+  const bw = Math.min(280, l.LW), bx = cx - bw / 2;
+  button('m-play', bx, y, bw, 52, '开始游戏', { kind: 'primary', size: 18 }, () => { Sfx.play('click', 0); openCharSelect(); });
+  y += 62;
+  button('m-help', bx, y, bw, 44, '玩法说明', {}, () => { UI.screen = 'help'; });
+  y += 54;
+  button('m-mute', bx, y, bw, 44, Sfx.isMuted() ? '音效：关' : '音效：开', { icon: Sfx.isMuted() ? 'ui:mute' : 'ui:sound' }, toggleMute);
+  y += 62;
+  const r = Records.load();
+  const wins = Object.values(r.wins || {}).reduce((a, b) => a + b, 0);
+  text(r.runs ? `已出征 ${r.runs} 次 · 通关 ${wins} 次` : '按住屏幕拖动来移动，武器会自动攻击', cx, y, 12, C.muted, 'center', 400);
+  // 健康游戏忠告
+  const hb = l.bottom - 6;
+  text('抵制不良游戏，拒绝盗版游戏。注意自我保护，谨防受骗上当。', cx, hb - 16, 10.5, 'rgba(255,255,255,0.42)', 'center', 400);
+  text('适度游戏益脑，沉迷游戏伤身。合理安排时间，享受健康生活。', cx, hb, 10.5, 'rgba(255,255,255,0.42)', 'center', 400);
+}
+
+function drawChar() {
+  overlay(0.72);
+  const l = L(), g = G.ctx;
+  let y = l.top;
+  text('选择你的拾荒机', l.x0, y + 12, 20, C.text, 'left', 900);
+  text('每个角色的属性和初始武器不同', l.x0, y + 34, 12, C.muted, 'left', 400);
+  y += 50;
+  const n = CHARACTERS.length, cols = l.wide ? n : 4, gap = 8;
+  const cw = (l.LW - gap * (cols - 1)) / cols, chh = Math.min(l.wide ? 120 : 104, cw * 1.3);
+  CHARACTERS.forEach((ch, i) => {
+    const cx = l.x0 + (i % cols) * (cw + gap), cy = y + Math.floor(i / cols) * (chh + gap);
+    const sel = ch.id === UI.selChar;
+    panel(cx, cy, cw, chh, { fill: C.panel2, stroke: sel ? C.accent : C.line, lw: sel ? 2.5 : 1.5, r: 12 });
+    const s = Math.min(cw / 46, (chh - 38) / 52);
+    g.save(); g.translate(cx + cw / 2, cy + 6 + 31 * s); g.scale(s, s);
+    drawRobot(g, ch, { face: 1, t: sel ? UI.t : 0, moving: sel, walkT: UI.t * 9 });
+    g.restore();
+    text(ch.name, cx + cw / 2, cy + chh - 25, 14, C.text, 'center', 800);
+    text(ch.title, cx + cw / 2, cy + chh - 10, 11, sel ? C.accent : C.muted, 'center', 400);
+    region('char' + i, cx, cy, cw, chh, () => { UI.selChar = ch.id; Sfx.play('click', 0); });
+  });
+  y += Math.ceil(n / cols) * (chh + gap) + 4;
+
+  // 角色详情
+  const ch = CHARACTERS.find(c => c.id === UI.selChar) || CHARACTERS[0];
+  const tx = l.x0 + 108, tw = l.LW - 120;
+  const tokens = Object.entries(ch.stats).map(([k, v]) => [fmtStat(k, v), v > 0 ? C.pos : C.neg]);
+  ch.notes.forEach(nt => tokens.push([nt, C.spec]));
+  const flowH = flowTokens(tokens, tx, 0, tw, 13, 19, true);
+  const w = WEAPONS[ch.weapon];
+  const wl = `初始武器　${w.name}` + (ch.items ? `　初始道具　${ch.items.map(id => ITEMS[id].name).join('、')}` : '');
+  const wlines = wrap(wl, tw - 30, 13, 400);
+  const dh = Math.max(130, 46 + flowH + wlines.length * 18 + 22);
+  panel(l.x0, y, l.LW, dh, { fill: C.panel2, stroke: C.line, r: 12 });
+  g.save(); g.translate(l.x0 + 54, y + dh / 2 + 12); g.scale(2.1, 2.1);
+  drawRobot(g, ch, { face: 1, t: UI.t, moving: true, walkT: UI.t * 9 });
+  g.restore();
+  let ty = y + 22;
+  text(ch.name, tx, ty, 20, C.text, 'left', 900);
+  text(ch.title, tx + measure(ch.name, 20, 900) + 8, ty + 1, 13, C.accent, 'left', 700);
+  ty += 16;
+  flowTokens(tokens, tx, ty, tw, 13, 19, false);
+  ty += flowH + 2;
+  icon('w:' + ch.weapon, tx + 11, ty + 9, 24);
+  wlines.forEach(s => { text(s, tx + 28, ty + 8, 13, C.text, 'left', 400); ty += 18; });
+  const rec = Records.load();
+  const best = rec.best && rec.best[ch.id] ? `最佳纪录：第 ${rec.best[ch.id]} 波` : '尚未挑战';
+  const wins = rec.wins && rec.wins[ch.id] ? ` · 通关 ${rec.wins[ch.id]} 次` : '';
+  text(best + wins, tx, ty + 8, 11, C.muted, 'left', 400);
+  y += dh + 14;
+
+  // 难度
+  text('难度', l.x0, y + 16, 15, C.text, 'left', 800);
+  Object.keys(DIFFICULTIES).forEach((k, i) => {
+    button('diff-' + k, l.x0 + 44 + i * 72, y, 66, 32, DIFFICULTIES[k].name, { kind: k === UI.selDiff ? 'on' : 'normal', size: 14 }, () => { UI.selDiff = k; Sfx.play('click', 0); });
+  });
+  text(DIFFICULTIES[UI.selDiff].desc, l.x0, y + 50, 12, C.muted, 'left', 400);
+
+  const by = Math.max(y + 70, l.bottom - 50);
+  button('c-back', l.x0, by, 96, 46, '返回', {}, () => toMenu());
+  button('c-go', l.x0 + 106, by, l.LW - 106, 46, '出发', { kind: 'primary', size: 17 }, startGame);
+}
+
+const HELP = [
+  ['移动', '手指按住屏幕任意位置拖动（电脑上用 WASD / 方向键）'],
+  ['攻击', '全自动，每把武器各自瞄准射程内最近的敌人'],
+  ['波次', '撑到倒计时结束即过关，共 20 波；第 10 / 15 / 18 波有精英，第 20 波要击败星屑虫后'],
+  ['星屑', '敌人掉落，既是货币也是经验，靠近会自动吸取；波次结束时地上的星屑自动收回'],
+  ['升级', '每波结束后结算，每升一级选一项属性强化'],
+  ['商店', '买武器（最多 6 把）和道具；锁定的商品刷新时保留；点卡片看完整说明'],
+  ['合成', '两把同名同品质的武器可以合成为更高品质'],
+  ['回复', '每波开始时生命回满；绿色电池回血，补给箱随机给一件道具'],
+];
+function drawHelp() {
+  overlay(0.82);
+  const l = L();
+  const pw = Math.min(l.LW, 560), px = l.cx - pw / 2;
+  const rows = HELP.map(([k, v]) => ({ k, lines: wrap(v, pw - 84, 13, 400) }));
+  const ph = 60 + rows.reduce((a, r) => a + r.lines.length * 19 + 10, 0) + 70;
+  const py = clamp(G.VH / 2 - ph / 2, l.top, Math.max(l.top, l.bottom - ph));
+  panel(px, py, pw, ph, { r: 16 });
+  text('玩法说明', px + 20, py + 30, 20, C.text, 'left', 900);
+  let y = py + 58;
+  for (const r of rows) {
+    text(r.k, px + 20, y + 9, 14, C.accent, 'left', 800);
+    r.lines.forEach((s, i) => text(s, px + 64, y + 9 + i * 19, 13, C.text, 'left', 400));
+    y += r.lines.length * 19 + 10;
+  }
+  button('h-ok', px + 20, py + ph - 60, pw - 40, 44, '知道了', { kind: 'primary', size: 16 }, () => { UI.screen = 'menu'; });
+}
+
+function drawLevelUp() {
+  overlay(0.8);
+  const l = L(), run = G.run;
+  let y = Math.max(l.top + 24, G.VH * 0.2);
+  text(`升级！ Lv.${run.level - run.pendingLevels + 1}`, l.cx, y, 26, C.text, 'center', 900);
+  text(run.pendingLevels > 1 ? `还有 ${run.pendingLevels} 次升级待选择` : '选择一项属性强化', l.cx, y + 30, 13, C.muted, 'center', 400);
+  y += 56;
+  const cols = l.wide ? 4 : 2, gap = 10, total = Math.min(l.LW, 760);
+  const cw = (total - gap * (cols - 1)) / cols, chh = 150, gx = l.cx - total / 2;
+  UI.lvChoices.forEach((c, i) => {
+    const d = STAT_BY_KEY[c.k], tc = TIER_COLORS[c.t];
+    const x = gx + (i % cols) * (cw + gap), yy = y + Math.floor(i / cols) * (chh + gap) + (isPressed('lv' + i) ? 2 : 0);
+    card(x, yy, cw, chh, tc);
+    icon('s:' + c.k, x + cw / 2, yy + 36, 42);
+    text(`+${c.v}${d.pct ? '%' : ''}`, x + cw / 2, yy + 76, 26, tc, 'center', 900);
+    text(d.label, x + cw / 2, yy + 106, 15, C.text, 'center', 800);
+    text(TIER_NAMES[c.t], x + cw / 2, yy + 128, 11, C.muted, 'center', 400);
+    region('lv' + i, x, yy, cw, chh, () => pickLevel(i));
+  });
+}
+
+function offerNote(o) {
+  const run = G.run;
+  if (o.kind === 'item') return run.items[o.id] ? { s: `已有 ×${run.items[o.id]}`, c: C.accent } : null;
+  if (run.weapons.length < core.maxWeapons()) return null;
+  return run.weapons.some(w => w.id === o.id && w.tier === o.tier && w.tier < 3)
+    ? { s: '购买后自动合成', c: C.accent } : { s: '武器栏已满', c: C.neg };
+}
+
+function drawOffer(o, i, x, y, w, h) {
+  const g = G.ctx, run = G.run;
+  if (o.sold) {
+    g.save();
+    if (g.setLineDash) g.setLineDash([6, 5]);
+    g.strokeStyle = C.line; g.lineWidth = 2; rr(g, x, y, w, h, 12); g.stroke();
+    g.restore();
+    text('已售出', x + w / 2, y + h / 2, 13, C.muted, 'center', 700);
+    return;
+  }
+  const isW = o.kind === 'weapon', def = isW ? WEAPONS[o.id] : ITEMS[o.id], tc = TIER_COLORS[o.tier];
+  card(x, y, w, h, tc, o.locked);
+  region('offer' + i, x, y, w, h, () => { UI.modal = { type: 'offer', i }; });
+  iconBox(x + 8, y + 8, 34, (isW ? 'w:' : 'i:') + o.id);
+  segLine([[def.name, tc], [isW ? ' ' + TIER_ROMAN[o.tier] : '', tc]], x + 48, y + 18, 14, w - 54, 800);
+  text(isW ? `${def.type === 'melee' ? '近战' : '远程'}武器 · ${TIER_NAMES[o.tier]}` : `道具 · ${TIER_NAMES[o.tier]}`, x + 48, y + 35, 11, C.muted, 'left', 400);
+  let ly = y + 50;
+  const note = offerNote(o);
+  if (note) { chip(note.s, x + 8, ly, note.c); ly += 21; }
+  const lines = layoutEntries(isW ? weaponEntries(o.id, o.tier, false) : itemEntries(o.id), w - 16, 12);
+  const maxL = Math.max(0, Math.floor((y + h - 44 - ly) / 16));
+  for (let k = 0; k < Math.min(maxL, lines.length); k++) {
+    const more = k === maxL - 1 && lines.length > maxL;
+    segLine(more ? [['… 点开看全部', C.muted]] : lines[k], x + 8, ly + 8 + k * 16, 12, w - 16);
+  }
+  const can = run.stardust >= o.price;
+  button('buy' + i, x + 8, y + h - 38, w - 54, 30, '', { price: o.price, dim: !can, size: 14 }, () => buy(i));
+  button('lock' + i, x + w - 40, y + h - 38, 32, 30, '', { icon: o.locked ? 'ui:lock' : 'ui:unlock', size: 16, kind: o.locked ? 'on' : 'normal' }, () => toggleLock(i));
+}
+
+function drawShop() {
+  overlay(0.84);
+  const l = L(), run = G.run;
+  let y = l.top;
+  text(`第 ${run.wave} 波完成`, l.x0, y + 12, 19, C.text, 'left', 900);
+  const info = [];
+  if (run.lastHarvest) info.push(`收获 ${run.lastHarvest > 0 ? '+' : ''}${run.lastHarvest}`);
+  if (run.lastInterest) info.push(`利息 +${run.lastInterest}`);
+  info.push(`击杀 ${run.kills}`);
+  text(info.join(' · '), l.x0, y + 34, 11, C.muted, 'left', 400);
+  const ds = String(run.stardust), dw = measure(ds, 24, 900);
+  text(ds, l.x0 + l.LW, y + 17, 24, '#c8fff3', 'right', 900);
+  dustIcon(l.x0 + l.LW - dw - 14, y + 17, 13);
+  y += 48;
+
+  // 底栏
+  const bh = 46, by = l.bottom - bh, rw = 104, sw = 62;
+  const rp = core.rerollPrice();
+  button('s-reroll', l.x0, by, rw, bh, '刷新', { price: rp, dim: run.stardust < rp, size: 14 }, reroll);
+  button('s-stats', l.x0 + rw + 8, by, sw, bh, '属性', { size: 14 }, () => { UI.modal = { type: 'stats' }; UI.statSel = null; });
+  const nx = l.x0 + rw + sw + 16;
+  button('s-next', nx, by, l.x0 + l.LW - nx, bh, run.wave + 1 >= MAX_WAVE ? '开始最终波' : `开始第 ${run.wave + 1} 波`, { kind: 'primary', size: 16 }, nextWave);
+
+  // 道具行 / 武器行（自下而上排）
+  const ih = 34, iy = by - 12 - ih, ilabelY = iy - 11;
+  const mw = core.maxWeapons();
+  const ss = Math.min(54, (l.LW - 5 * 8) / 6);
+  const wy = ilabelY - 14 - ss, wlabelY = wy - 11;
+
+  // 商品卡片
+  const cols = l.wide ? 4 : 2, rows = 4 / cols, gap = 8;
+  const cw = (l.LW - gap * (cols - 1)) / cols;
+  const chh = Math.min(l.wide ? 250 : 205, (wlabelY - 14 - y - gap * (rows - 1)) / rows);
+  run.shop.forEach((o, i) => drawOffer(o, i, l.x0 + (i % cols) * (cw + gap), y + Math.floor(i / cols) * (chh + gap), cw, chh));
+
+  text(`武器 ${run.weapons.length}/${mw}`, l.x0, wlabelY, 12, C.muted, 'left', 700);
+  text('点武器可合成 / 出售', l.x0 + l.LW, wlabelY, 11, C.muted, 'right', 400);
+  for (let i = 0; i < 6; i++) {
+    const sx = l.x0 + i * (ss + 8), w = run.weapons[i];
+    if (w) {
+      weaponIcon(w, sx, wy, ss);
+      if (canCombine(i)) badge('合', sx - 4, wy - 5);
+      region('wslot' + i, sx, wy, ss, ss, () => { UI.modal = { type: 'weapon', i }; });
+    } else if (i < mw) slotBox(sx, wy, ss, C.line, true);
+    else {
+      const g = G.ctx, cx = sx + ss / 2, cy = wy + ss / 2;
+      g.globalAlpha = 0.35; slotBox(sx, wy, ss, C.line, true);
+      g.strokeStyle = C.muted; g.lineWidth = 2; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(cx - 6, cy - 6); g.lineTo(cx + 6, cy + 6); g.moveTo(cx + 6, cy - 6); g.lineTo(cx - 6, cy + 6); g.stroke();
+      g.globalAlpha = 1;
+    }
+  }
+
+  const ids = ownedItems(), total = ids.reduce((a, id) => a + run.items[id], 0);
+  text(`道具 ${total} 件`, l.x0, ilabelY, 12, C.muted, 'left', 700);
+  if (ids.length) text('查看全部 ›', l.x0 + l.LW, ilabelY, 11, C.accent, 'right', 700);
+  const step = ih + 6, maxN = Math.max(1, Math.floor((l.LW + 6) / step));
+  const show = ids.length > maxN ? ids.slice(0, maxN - 1) : ids;
+  show.forEach((id, i) => itemIcon(id, l.x0 + i * step, iy, ih));
+  if (ids.length > maxN) {
+    const x = l.x0 + (maxN - 1) * step;
+    slotBox(x, iy, ih, C.line2);
+    text(`+${ids.length - maxN + 1}`, x + ih / 2, iy + ih / 2, 12, C.text, 'center', 800);
+  }
+  if (!ids.length) text('还没有道具', l.x0, iy + ih / 2, 12, C.muted, 'left', 400);
+  else region('s-items', l.x0, ilabelY - 9, l.LW, ih + 22, () => { UI.modal = { type: 'items' }; UI.itemSel = null; });
+}
+
+/* 角色构筑一览（暂停、结算用）：返回绘制后的 y */
+function drawBuild(l, y, maxH) {
+  const run = G.run;
+  const ws = 40, step = ws + 6;
+  text('武器', l.x0, y + 8, 12, C.muted, 'left', 700);
+  y += 18;
+  run.weapons.forEach((w, i) => weaponIcon(w, l.x0 + i * step, y, ws));
+  y += ws + 12;
+  const ids = ownedItems();
+  text(`道具 ${ids.reduce((a, id) => a + run.items[id], 0)} 件`, l.x0, y + 8, 12, C.muted, 'left', 700);
+  y += 18;
+  if (!ids.length) { text('无', l.x0, y + 10, 12, C.muted, 'left', 400); return y + 26; }
+  const is = 34, istep = is + 6, cols = Math.max(1, Math.floor((l.LW + 6) / istep));
+  const maxRows = Math.max(1, Math.floor((maxH - 76) / istep));
+  const cap = cols * maxRows;
+  const show = ids.length > cap ? ids.slice(0, cap - 1) : ids;
+  show.forEach((id, i) => itemIcon(id, l.x0 + (i % cols) * istep, y + Math.floor(i / cols) * istep, is));
+  if (ids.length > cap) {
+    const i = cap - 1, x = l.x0 + (i % cols) * istep, yy = y + Math.floor(i / cols) * istep;
+    slotBox(x, yy, is, C.line2); text(`+${ids.length - cap + 1}`, x + is / 2, yy + is / 2, 11, C.text, 'center', 800);
+  }
+  return y + Math.ceil(show.length / cols) * istep + 4;
+}
+
+function drawPause() {
+  overlay(0.82);
+  const l = L(), run = G.run;
+  let y = l.top + 8;
+  text('已暂停', l.cx, y + 14, 24, C.text, 'center', 900);
+  y += 38;
+  text(`${run.char.name} · ${run.char.title} · ${run.diff.name} · 第 ${run.wave} 波 · Lv.${run.level}`, l.cx, y, 12, C.muted, 'center', 400);
+  y += 18;
+  const btnTop = l.bottom - 5 * 52 + 8;
+  drawBuild(l, y, btnTop - y - 8);
+  const bw = Math.min(300, l.LW), bx = l.cx - bw / 2;
+  let by = btnTop;
+  button('p-resume', bx, by, bw, 44, '继续游戏', { kind: 'primary', size: 16 }, () => core.resumeGame()); by += 52;
+  button('p-stats', bx, by, bw, 44, '查看属性', {}, () => { UI.modal = { type: 'stats' }; UI.statSel = null; }); by += 52;
+  button('p-mute', bx, by, bw, 44, Sfx.isMuted() ? '音效：关' : '音效：开', { icon: Sfx.isMuted() ? 'ui:mute' : 'ui:sound' }, toggleMute); by += 52;
+  button('p-restart', bx, by, bw, 44, '重新开始', {}, () => confirmBox('确定重新开始吗？本局进度会丢失。', restartRun)); by += 52;
+  button('p-quit', bx, by, bw, 44, '返回标题', { kind: 'danger' }, () => confirmBox('确定返回标题吗？本局进度会丢失。', toMenu));
+}
+
+function drawEnd() {
+  overlay(0.84);
+  const l = L(), run = G.run, win = UI.endWin;
+  let y = l.top + 14;
+  text(win ? '任务完成！' : '拾荒机损毁', l.cx, y + 16, 30, win ? C.gold : '#ff8fa3', 'center', 900);
+  y += 44;
+  const sub = win ? '你击败了星屑虫后，满载星屑凯旋。' : `倒在了第 ${run.wave} 波。调整构筑，再来一次！`;
+  wrap(sub, l.LW, 13, 400).forEach(s => { text(s, l.cx, y, 13, C.muted, 'center', 400); y += 19; });
+  y += 8;
+  const mm = Math.floor(run.time / 60), ss = Math.floor(run.time % 60);
+  const rec = Records.load();
+  const cells = [
+    ['角色', run.char.name], ['难度', run.diff.name], ['到达波次', `${run.wave} / ${MAX_WAVE}`], ['等级', `Lv.${run.level}`],
+    ['击杀', String(run.kills)], ['累计星屑', String(run.totalDust)], ['用时', `${mm}:${String(ss).padStart(2, '0')}`],
+    ['该角色最佳', `第 ${(rec.best && rec.best[run.char.id]) || run.wave} 波`],
+  ];
+  const cols = l.wide ? 4 : 2, gap = 8, cw = (l.LW - gap * (cols - 1)) / cols, ch = 50;
+  cells.forEach((c, i) => {
+    const x = l.x0 + (i % cols) * (cw + gap), yy = y + Math.floor(i / cols) * (ch + gap);
+    panel(x, yy, cw, ch, { fill: C.panel2, r: 10 });
+    text(c[0], x + cw / 2, yy + 15, 11, C.muted, 'center', 400);
+    text(c[1], x + cw / 2, yy + 34, 16, C.text, 'center', 800);
+  });
+  y += Math.ceil(cells.length / cols) * (ch + gap) + 6;
+  const by = l.bottom - 46;
+  drawBuild(l, y, by - y - 10);
+  const bw = (l.LW - 16) / 3;
+  button('e-again', l.x0, by, bw, 46, '再来一局', { kind: 'primary', size: 15 }, restartRun);
+  button('e-change', l.x0 + bw + 8, by, bw, 46, '更换角色', { size: 15 }, openCharSelect);
+  button('e-title', l.x0 + (bw + 8) * 2, by, bw, 46, '返回标题', { size: 15 }, toMenu);
+}
+
+/* =========================================================
+ *  弹窗
+ * ========================================================= */
+function modalPanel(l, mw, ph, tc) {
+  const px = l.cx - mw / 2;
+  const py = clamp(G.VH / 2 - ph / 2, l.top, Math.max(l.top, l.bottom - ph));
+  panel(px, py, mw, ph, { stroke: tc || C.line2, lw: 2, r: 16 });
+  region('modal-panel', px, py, mw, ph, null);
+  return { px, py };
+}
+function closeModal() { UI.modal = null; }
+
+function drawDetailModal(m, l) {
+  const run = G.run;
+  let isW, id, tier, entries, btns = [];
+  if (m.type === 'offer') {
+    const o = run.shop[m.i];
+    if (!o || o.sold) { closeModal(); return; }
+    isW = o.kind === 'weapon'; id = o.id; tier = o.tier;
+    entries = isW ? weaponEntries(id, tier, true) : itemEntries(id);
+    btns.push({ key: 'md-buy', label: '购买', price: o.price, kind: 'primary', dim: run.stardust < o.price, tap: () => { if (buy(m.i)) closeModal(); } });
+    btns.push({ key: 'md-lock', label: o.locked ? '已锁定' : '锁定', icon: o.locked ? 'ui:lock' : 'ui:unlock', tap: () => toggleLock(m.i) });
+  } else {
+    const w = run.weapons[m.i];
+    if (!w) { closeModal(); return; }
+    isW = true; id = w.id; tier = w.tier;
+    entries = weaponEntries(id, tier, true);
+    if (canCombine(m.i)) btns.push({ key: 'md-comb', label: `合成为${TIER_NAMES[tier + 1]}`, kind: 'primary', tap: () => combine(m.i) });
+    btns.push({ key: 'md-sell', label: '出售 +', price: core.sellPrice(w), tap: () => sell(m.i) });
+  }
+  btns.push({ key: 'md-close', label: '关闭', tap: closeModal });
+  const def = isW ? WEAPONS[id] : ITEMS[id], tc = TIER_COLORS[tier];
+  const mw = Math.min(360, l.LW);
+  const lines = layoutEntries(entries, mw - 32, 13);
+  const ph = 16 + 46 + 12 + lines.length * 20 + 16 + 42 + 16;
+  const { px, py } = modalPanel(l, mw, ph, tc);
+  iconBox(px + 16, py + 16, 44, (isW ? 'w:' : 'i:') + id);
+  segLine([[def.name, tc], [isW ? ' ' + TIER_ROMAN[tier] : '', tc]], px + 70, py + 30, 17, mw - 86, 800);
+  const owned = !isW && run.items[id] ? ` · 已有 ×${run.items[id]}` : '';
+  text(isW ? `${def.type === 'melee' ? '近战' : '远程'}武器 · ${TIER_NAMES[tier]}` : `道具 · ${TIER_NAMES[tier]}${owned}`, px + 70, py + 50, 12, C.muted, 'left', 400);
+  lines.forEach((segs, k) => segLine(segs, px + 16, py + 84 + k * 20, 13, mw - 32));
+  const gap = 8, bw = (mw - 32 - gap * (btns.length - 1)) / btns.length, by = py + ph - 16 - 42;
+  btns.forEach((b, k) => button(b.key, px + 16 + k * (bw + gap), by, bw, 42, b.label, { kind: b.kind, price: b.price, dim: b.dim, icon: b.icon, size: 14 }, b.tap));
+}
+
+function drawItemsModal(l) {
+  const ids = ownedItems();
+  if (!ids.length) { closeModal(); return; }
+  const mw = Math.min(380, l.LW), is = 40, gap = 6, cols = Math.max(1, Math.floor((mw - 32 + gap) / (is + gap)));
+  const rows = Math.ceil(ids.length / cols);
+  const sel = UI.itemSel && ids.includes(UI.itemSel) ? UI.itemSel : null;
+  const lines = sel ? layoutEntries(itemEntries(sel), mw - 32, 13) : [];
+  const detailH = sel ? 30 + lines.length * 19 : 22;
+  const ph = 16 + 30 + rows * (is + gap) + 10 + detailH + 14 + 42 + 16;
+  const { px, py } = modalPanel(l, mw, ph);
+  text(`已有道具（${ids.reduce((a, id) => a + G.run.items[id], 0)} 件）`, px + 16, py + 28, 16, C.text, 'left', 800);
+  const gy = py + 48;
+  ids.forEach((id, i) => {
+    const x = px + 16 + (i % cols) * (is + gap), y = gy + Math.floor(i / cols) * (is + gap);
+    itemIcon(id, x, y, is);
+    if (id === sel) { const g = G.ctx; g.strokeStyle = '#ffffff'; g.lineWidth = 2.5; rr(g, x - 2, y - 2, is + 4, is + 4, 11); g.stroke(); }
+    region('mi-' + id, x, y, is, is, () => { UI.itemSel = id; });
+  });
+  let y = gy + rows * (is + gap) + 10;
+  if (sel) {
+    const it = ITEMS[sel];
+    icon('i:' + sel, px + 27, y + 10, 24);
+    segLine([[it.name, TIER_COLORS[it.rarity - 1]], [` · ${TIER_NAMES[it.rarity - 1]}`, C.muted]], px + 44, y + 10, 14, mw - 60, 800);
+    y += 28;
+    lines.forEach((segs, k) => segLine(segs, px + 16, y + k * 19, 13, mw - 32));
+  } else text('点道具查看效果', px + 16, y + 10, 12, C.muted, 'left', 400);
+  button('mi-close', px + 16, py + ph - 58, mw - 32, 42, '关闭', { size: 14 }, closeModal);
+}
+
+function drawStatsModal(l) {
+  const run = G.run, s = run.stats;
+  const mw = Math.min(360, l.LW);
+  const rowH = clamp((l.H - 170) / STAT_DEFS.length, 18, 25);
+  const sel = UI.statSel;
+  const tipLines = sel ? wrap(statTip(sel, Math.round(s[sel] * 10) / 10), mw - 32, 12, 400) : ['点某一项查看说明'];
+  const ph = 16 + 30 + STAT_DEFS.length * rowH + 10 + tipLines.length * 17 + 14 + 42 + 16;
+  const { px, py } = modalPanel(l, mw, ph);
+  text(`属性 · Lv.${run.level}`, px + 16, py + 28, 16, C.text, 'left', 800);
+  let y = py + 48;
+  for (const d of STAT_DEFS) {
+    const v = Math.round(s[d.key] * 10) / 10;
+    const col = d.key === 'maxHp' || v > 0 ? C.pos : v < 0 ? C.neg : '#6f6796';
+    if (d.key === sel) { const g = G.ctx; g.fillStyle = 'rgba(86,240,210,0.12)'; rr(g, px + 8, y, mw - 16, rowH, 6); g.fill(); }
+    icon('s:' + d.key, px + 26, y + rowH / 2, Math.min(22, rowH));
+    text(d.label, px + 42, y + rowH / 2, 13, C.text, 'left', 500);
+    text(`${v}${d.pct ? '%' : ''}`, px + mw - 18, y + rowH / 2, 13, col, 'right', 800);
+    region('st-' + d.key, px + 8, y, mw - 16, rowH, () => { UI.statSel = d.key; });
+    y += rowH;
+  }
+  y += 10;
+  tipLines.forEach((t, i) => text(t, px + 16, y + 8 + i * 17, 12, sel ? C.spec : C.muted, 'left', 400));
+  button('st-close', px + 16, py + ph - 58, mw - 32, 42, '关闭', { size: 14 }, closeModal);
+}
+
+function drawConfirm(m, l) {
+  const mw = Math.min(320, l.LW);
+  const lines = wrap(m.msg, mw - 40, 14, 500);
+  const ph = 30 + lines.length * 22 + 20 + 44 + 18;
+  const { px, py } = modalPanel(l, mw, ph);
+  lines.forEach((s, i) => text(s, px + mw / 2, py + 34 + i * 22, 14, C.text, 'center', 500));
+  const bw = (mw - 40) / 2, by = py + ph - 18 - 44;
+  button('cf-no', px + 16, by, bw, 44, '取消', {}, closeModal);
+  button('cf-yes', px + 24 + bw, by, bw, 44, '确定', { kind: 'danger' }, () => { UI.modal = null; m.onYes(); });
+}
+
+function drawModal() {
+  const m = UI.modal, l = L();
+  region('modal-bg', 0, 0, G.VW, G.VH, closeModal);
+  G.ctx.fillStyle = 'rgba(5,3,12,0.6)';
+  G.ctx.fillRect(0, 0, G.VW, G.VH);
+  if (m.type === 'offer' || m.type === 'weapon') drawDetailModal(m, l);
+  else if (m.type === 'items') drawItemsModal(l);
+  else if (m.type === 'stats') drawStatsModal(l);
+  else if (m.type === 'confirm') drawConfirm(m, l);
+}
+
+/* =========================================================
+ *  每帧入口 / 初始化 / 键盘
+ * ========================================================= */
+export function drawUI(dt, t) {
+  UI.t = t;
+  G.ctx.setTransform(G.DPR, 0, 0, G.DPR, 0, 0);
+  const s = UI.screen;
+  if (s && s !== 'menu') region('blocker', 0, 0, G.VW, G.VH, null);
+  if (s === 'menu') drawMenu();
+  else if (s === 'char') drawChar();
+  else if (s === 'help') drawHelp();
+  else if (s === 'levelup') drawLevelUp();
+  else if (s === 'shop') drawShop();
+  else if (s === 'pause') drawPause();
+  else if (s === 'end') drawEnd();
+  if (UI.modal) drawModal();
+  drawToast(dt);
+}
+
+export function initUI() {
+  const r = Records.load();
+  if (r.lastChar && CHARACTERS.some(c => c.id === r.lastChar)) UI.selChar = r.lastChar;
+  if (r.lastDiff && DIFFICULTIES[r.lastDiff]) UI.selDiff = r.lastDiff;
+  G.hooks.waveStart = () => { UI.screen = null; UI.modal = null; UI.toast = null; };
+  G.hooks.afterWave = () => { if (G.run.pendingLevels > 0) showLevelUp(); else showShop(); };
+  G.hooks.pause = () => { UI.screen = 'pause'; UI.modal = null; };
+  G.hooks.resume = () => { UI.screen = null; UI.modal = null; };
+  G.hooks.gameOver = win => { Records.save(win); UI.endWin = win; UI.screen = 'end'; UI.modal = null; };
+}
+
+export function handleKey(code) {
+  if (code === 'Escape' || code === 'KeyP') {
+    if (UI.modal) { UI.modal = null; return; }
+    if (G.state === 'playing') core.pauseGame();
+    else if (G.state === 'paused') core.resumeGame();
+  } else if (code === 'KeyM') toggleMute();
+  else if (code === 'KeyR' && G.state === 'shop' && !UI.modal) reroll();
+}

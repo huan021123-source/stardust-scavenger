@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>星屑拾荒者</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0d0918; overflow: hidden; touch-action: none;
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  canvas { position: fixed; inset: 0; display: block; touch-action: none; }
+</style>
+</head>
+<body>
+<!-- 浏览器版入口：和小游戏共用 js/ 下的全部代码，需要用本地服务器打开（见 README） -->
+<canvas id="game"></canvas>
+<script type="module" src="js/main.js"></script>
+<script type="module">
+  // 开发用：地址后加 ?sim 会加载数值平衡模拟器
+  if (/[?&]sim\b/.test(location.search)) import('./tools/balance-sim.js');
+</script>
+</body>
+</html>

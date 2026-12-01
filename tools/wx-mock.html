@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>小游戏环境模拟</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; touch-action: none; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; }
+  /* 模拟刘海和右上角胶囊，用来检查界面有没有被遮住 */
+  #notch { position: fixed; left: 50%; top: 0; width: 160px; height: 30px; margin-left: -80px; background: #000; border-radius: 0 0 18px 18px; pointer-events: none; }
+  #capsule { position: fixed; border: 1px solid rgba(255,255,255,.5); border-radius: 16px; background: rgba(0,0,0,.35); color: #fff;
+    font: 14px sans-serif; display: flex; align-items: center; justify-content: space-around; pointer-events: none; }
+</style>
+</head>
+<body>
+<!-- 开发用：在浏览器里假装成微信小游戏环境（定义一个假的 wx 对象），检查平台适配层和刘海 / 胶囊避让。不会打包进小游戏。 -->
+<canvas id="game"></canvas>
+<div id="notch"></div>
+<div id="capsule">··· | ◎</div>
+<script>
+(function () {
+  const SAFE_TOP = 44, SAFE_BOTTOM = 34;
+  const cap = () => ({ left: innerWidth - 94, right: innerWidth - 7, top: 48, bottom: 80, width: 87, height: 32 });
+  const c = cap(), el = document.getElementById('capsule');
+  Object.assign(el.style, { left: c.left + 'px', top: c.top + 'px', width: c.width + 'px', height: c.height + 'px' });
+  let first = true;
+  const handlers = { start: [], move: [], end: [], cancel: [] };
+  const fire = (type, e) => handlers[type].forEach(fn => fn({ changedTouches: [{ identifier: e.pointerId, clientX: e.clientX, clientY: e.clientY }] }));
+  const canvas = document.getElementById('game');
+  canvas.addEventListener('pointerdown', e => { try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* 合成事件没有真实指针 */ } fire('start', e); });
+  canvas.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'touch') fire('move', e); });
+  canvas.addEventListener('pointerup', e => fire('end', e));
+  canvas.addEventListener('pointercancel', e => fire('cancel', e));
+  window.wx = {
+    createCanvas() { if (first) { first = false; return canvas; } return document.createElement('canvas'); },
+    getWindowInfo: () => ({ windowWidth: innerWidth, windowHeight: innerHeight, pixelRatio: devicePixelRatio || 2,
+      safeArea: { top: SAFE_TOP, bottom: innerHeight - SAFE_BOTTOM, left: 0, right: innerWidth } }),
+    getMenuButtonBoundingClientRect: cap,
+    onTouchStart: fn => handlers.start.push(fn), onTouchMove: fn => handlers.move.push(fn),
+    onTouchEnd: fn => handlers.end.push(fn), onTouchCancel: fn => handlers.cancel.push(fn),
+    getStorageSync: k => localStorage.getItem('wxmock-' + k) || '',
+    setStorageSync: (k, v) => localStorage.setItem('wxmock-' + k, v),
+    createWebAudioContext: () => new (window.AudioContext || window.webkitAudioContext)(),
+    onHide: fn => document.addEventListener('visibilitychange', () => { if (document.hidden) fn(); }),
+    onWindowResize: () => {}, vibrateShort: () => {}, setKeepScreenOn: () => {},
+    showShareMenu: () => {}, onShareAppMessage: () => {}, onShareTimeline: () => {},
+  };
+})();
+</script>
+<script type="module" src="../game.js"></script>
+</body>
+</html>
