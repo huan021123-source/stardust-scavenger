@@ -613,6 +613,17 @@ const DRAW = {
     for (const r of [14, 26]) { g.beginPath(); g.arc(52, 50, r, -0.8, 0.8); stroke2(5, '#f1ecff'); }
   },
   'ui:mute'() { speaker(); LS([[60, 36, 84, 64], [84, 36, 60, 64]], 6, '#ff6b81'); },
+  'ui:music'() {
+    LS([[38, 70, 38, 22, 76, 14, 76, 62]], 5, '#f1ecff');
+    E(30, 72, 11, 8, -0.4); F('#f1ecff');
+    E(68, 64, 11, 8, -0.4); F('#f1ecff');
+  },
+  'ui:musicOff'() {
+    LS([[38, 70, 38, 22, 76, 14, 76, 62]], 5, '#8a82aa');
+    E(30, 72, 11, 8, -0.4); F('#8a82aa');
+    E(68, 64, 11, 8, -0.4); F('#8a82aa');
+    LS([[18, 18, 86, 86]], 6, '#ff6b81');
+  },
   'ui:lock'() {
     g.beginPath(); g.moveTo(34, 46); g.lineTo(34, 32); g.arc(50, 32, 16, Math.PI, 0); g.lineTo(66, 46); stroke2(7, M2);
     R(22, 44, 56, 42, 8); F('#ffd166');
@@ -630,7 +641,7 @@ export const ICON_KEYS = [
   ...Object.keys(WEAPONS).map(k => 'w:' + k),
   ...Object.keys(ITEMS).map(k => 'i:' + k),
   ...STAT_DEFS.map(d => 's:' + d.key),
-  'ui:sound', 'ui:mute', 'ui:lock', 'ui:unlock',
+  'ui:sound', 'ui:mute', 'ui:music', 'ui:musicOff', 'ui:lock', 'ui:unlock',
 ];
 const CELL = 96, COLS = 10;
 let atlas = null;

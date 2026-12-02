@@ -4,7 +4,7 @@
  *  竖屏按单列布局；宽屏（电脑网页）自动改成多列。
  * ========================================================= */
 import {
-  MAX_WAVE, isBossWave, TIER_COLORS, TIER_NAMES, TIER_ROMAN, DIFFICULTIES, STAT_DEFS, STAT_BY_KEY, statTip,
+  MAX_WAVE, isBossWave, WEAPON_SETS, TIER_COLORS, TIER_NAMES, TIER_ROMAN, DIFFICULTIES, STAT_DEFS, STAT_BY_KEY, statTip,
   LEVELUP_POOL, CHARACTERS, WEAPONS, ITEMS,
 } from './data.js';
 import { G } from './state.js';
@@ -35,6 +35,43 @@ export const Records = {
   },
   setPref(charId, diff) { const r = this.load(); r.lastChar = charId; r.lastDiff = diff; this.write(r); },
 };
+
+/* ---------------- 中途存档 ----------------
+ * 每次进入升级 / 商店界面，以及在商店里买卖之后自动保存。
+ * 小游戏切后台被系统关掉后，下次打开可以从"最近一次商店"继续。
+ */
+const SAVE_KEY = 'stardust-run-v1';
+export const SaveGame = {
+  save() {
+    const run = G.run;
+    if (!run) return;
+    storage.set(SAVE_KEY, JSON.stringify({
+      v: 1, char: run.char.id, diff: run.diffKey, wave: run.wave, endless: run.endless,
+      stardust: run.stardust, totalDust: run.totalDust, xp: run.xp, level: run.level, pendingLevels: run.pendingLevels,
+      weapons: run.weapons.map(w => [w.id, w.tier]), items: run.items, bonus: run.bonus,
+      kills: run.kills, time: run.time, shop: run.shop, rerolls: run.rerolls, lastHarvest: run.lastHarvest, lastInterest: run.lastInterest,
+    }));
+  },
+  load() {
+    try {
+      const s = JSON.parse(storage.get(SAVE_KEY) || 'null');
+      if (!s || s.v !== 1 || !CHARACTERS.some(c => c.id === s.char)) return null;
+      if (!s.weapons.every(([id]) => WEAPONS[id]) || !Object.keys(s.items).every(id => ITEMS[id])) return null;
+      return s;
+    } catch (e) { return null; }
+  },
+  clear() { storage.set(SAVE_KEY, ''); },
+};
+function autosave() { if (G.state === 'shop' || G.state === 'levelup') SaveGame.save(); }
+function resumeSaved() {
+  const s = SaveGame.load();
+  if (!s) { toast('存档已失效'); SaveGame.clear(); return; }
+  core.restoreRun(s);
+  core.makeDemoWorld();
+  UI.selChar = s.char; UI.selDiff = s.diff;
+  if (G.run.pendingLevels > 0) showLevelUp(); else showShop();
+  toast(`已读取存档：第 ${s.wave} 波结束时`);
+}
 
 /* ---------------- 界面状态 ---------------- */
 export const UI = {
@@ -77,6 +114,11 @@ function weaponEntries(id, tier, full) {
   if (P.explode) E.push({ segs: [[`爆炸半径 ${tierVal(P.explode, tier)}`, C.soft]] });
   if (P.slow) E.push({ segs: [[`减速 ${Math.round(tierVal(P.slow, tier) * 100)}%`, C.soft]] });
   if (P.boomerang) E.push({ segs: [['飞出后折返', C.soft]] });
+  if (d.tags) {   // 套装标签
+    const segs = [['套装 ', C.muted]];
+    d.tags.forEach((t, i) => { if (i) segs.push([' · ', C.muted]); segs.push([WEAPON_SETS[t].name, WEAPON_SETS[t].color]); });
+    E.push({ segs });
+  }
   if (full && d.desc) E.push({ para: d.desc, c: C.muted });
   return E;
 }
@@ -201,13 +243,16 @@ function openCharSelect() {
   if (!G.W || !G.W.demo) core.makeDemoWorld();
   UI.screen = 'char'; UI.modal = null;
 }
-function startGame() {
+function startGame(force) {
+  if (!force && SaveGame.load()) { confirmBox('开始新的一局会覆盖现有存档，确定吗？', () => startGame(true)); return; }
+  SaveGame.clear();
   Records.setPref(UI.selChar, UI.selDiff);
   core.newRun(UI.selChar, UI.selDiff);
   core.startWave();
 }
 function restartRun() {
   const run = G.run;
+  SaveGame.clear();
   core.newRun(run.char.id, run.diffKey);
   core.startWave();
 }
@@ -215,6 +260,7 @@ function showLevelUp() {
   G.state = 'levelup';
   UI.screen = 'levelup'; UI.modal = null;
   UI.lvChoices = shuffle(Object.keys(LEVELUP_POOL)).slice(0, 4).map(k => { const t = core.rollRarity(); return { k, t, v: LEVELUP_POOL[k][t] }; });
+  autosave();
 }
 function pickLevel(i) {
   const run = G.run, c = UI.lvChoices[i];
@@ -233,9 +279,18 @@ function showShop() {
     toast('补给箱获得：' + run.crateLog.map(id => `「${ITEMS[id].name}」`).join(''), 3200);
     run.crateLog.length = 0;
   }
+  autosave();
 }
 function nextWave() { G.run.wave++; core.startWave(); }
 function toggleMute() { Sfx.toggle(); }
+/* 一行两个按钮：音效开关 + 音乐开关 */
+function soundButtons(prefix, x, y, w) {
+  const bw = (w - 8) / 2;
+  button(prefix + '-mute', x, y, bw, 44, Sfx.isMuted() ? '音效 关' : '音效 开', { icon: Sfx.isMuted() ? 'ui:mute' : 'ui:sound', size: 14 }, toggleMute);
+  const mOn = Sfx.isMusicOn() && !Sfx.isMuted();
+  button(prefix + '-music', x + bw + 8, y, bw, 44, Sfx.isMusicOn() ? '音乐 开' : '音乐 关', { icon: mOn ? 'ui:music' : 'ui:musicOff', size: 14, dim: Sfx.isMuted() },
+    () => { Sfx.toggleMusic(); Sfx.play('click', 0); });
+}
 function confirmBox(msg, onYes) { UI.modal = { type: 'confirm', msg, onYes }; }
 
 /* ---------------- 商店操作 ---------------- */
@@ -256,7 +311,9 @@ function buy(i) {
   }
   run.stardust -= o.price;
   o.sold = true; o.locked = false;
+  core.recomputeStats();          // 武器变化会影响套装加成
   Sfx.play('buy', 0);
+  autosave();
   return true;
 }
 function reroll() {
@@ -266,17 +323,20 @@ function reroll() {
   run.rerolls++;
   core.rollShop();
   Sfx.play('click', 0);
+  autosave();
 }
-function toggleLock(i) { const o = G.run.shop[i]; if (o && !o.sold) { o.locked = !o.locked; Sfx.play('click', 0); } }
+function toggleLock(i) { const o = G.run.shop[i]; if (o && !o.sold) { o.locked = !o.locked; Sfx.play('click', 0); autosave(); } }
 function combine(i) {
   if (!canCombine(i)) return;
   const run = G.run, w = run.weapons[i];
   const j = run.weapons.findIndex((o, k) => k !== i && o.id === w.id && o.tier === w.tier);
   run.weapons.splice(j, 1);
   w.tier++;
+  core.recomputeStats();
   Sfx.play('levelup', 0);
   toast(`${WEAPONS[w.id].name} 合成为${TIER_NAMES[w.tier]}！`);
   UI.modal = { type: 'weapon', i: run.weapons.indexOf(w) };
+  autosave();
 }
 function sell(i) {
   const run = G.run, w = run.weapons[i];
@@ -284,8 +344,10 @@ function sell(i) {
   if (run.weapons.length <= 1) { Sfx.play('error', 0); toast('至少要保留一把武器'); return; }
   run.stardust += core.sellPrice(w);
   run.weapons.splice(i, 1);
+  core.recomputeStats();
   UI.modal = null;
   Sfx.play('sell', 0);
+  autosave();
 }
 
 /* 给模拟器 / 调试用 */
@@ -316,11 +378,20 @@ function drawMenu() {
   }
   y += 18;
   const bw = Math.min(280, l.LW), bx = cx - bw / 2;
-  button('m-play', bx, y, bw, 52, '开始游戏', { kind: 'primary', size: 18 }, () => { Sfx.play('click', 0); openCharSelect(); });
-  y += 62;
+  const saved = SaveGame.load();
+  if (saved) {
+    const ch = CHARACTERS.find(c => c.id === saved.char);
+    button('m-resume', bx, y, bw, 52, `继续 · ${ch.name} 第 ${saved.wave + 1} 波`, { kind: 'primary', size: 17 }, () => { Sfx.play('click', 0); resumeSaved(); });
+    y += 60;
+    button('m-play', bx, y, bw, 44, '开始新游戏', { size: 16 }, () => { Sfx.play('click', 0); openCharSelect(); });
+    y += 54;
+  } else {
+    button('m-play', bx, y, bw, 52, '开始游戏', { kind: 'primary', size: 18 }, () => { Sfx.play('click', 0); openCharSelect(); });
+    y += 62;
+  }
   button('m-help', bx, y, bw, 44, '玩法说明', {}, () => { UI.screen = 'help'; });
   y += 54;
-  button('m-mute', bx, y, bw, 44, Sfx.isMuted() ? '音效：关' : '音效：开', { icon: Sfx.isMuted() ? 'ui:mute' : 'ui:sound' }, toggleMute);
+  soundButtons('m', bx, y, bw);
   y += 62;
   const r = Records.load();
   const wins = Object.values(r.wins || {}).reduce((a, b) => a + b, 0);
@@ -406,6 +477,8 @@ const HELP = [
   ['升级', '每波结束后结算，每升一级选一项属性强化'],
   ['商店', '买武器（最多 6 把）和道具；锁定的商品刷新时保留；点卡片看完整说明'],
   ['合成', '两把同名同品质的武器可以合成为更高品质'],
+  ['套装', '武器带有工具 / 能量 / 重击 / 精准标签，同标签武器越多加成越高；商店里点武器栏右上角的标签查看'],
+  ['存档', '每次进入商店自动存档，游戏被关掉后可以在标题页继续'],
   ['回复', '每波开始时生命回满；绿色电池回血，补给箱随机给一件道具'],
 ];
 function drawHelp() {
@@ -523,7 +596,24 @@ function drawShop() {
   run.shop.forEach((o, i) => drawOffer(o, i, l.x0 + (i % cols) * (cw + gap), y + Math.floor(i / cols) * (chh + gap), cw, chh));
 
   text(`武器 ${run.weapons.length}/${mw}`, l.x0, wlabelY, 12, C.muted, 'left', 700);
-  text('点武器可合成 / 出售', l.x0 + l.LW, wlabelY, 11, C.muted, 'right', 400);
+  // 套装进度小标签（点开看详情）
+  {
+    const g = G.ctx;
+    let cx = l.x0 + l.LW;
+    const shown = (run.sets || []).filter(s => s.count > 0).reverse();
+    for (const s of shown) {
+      const st = WEAPON_SETS[s.key], label = `${st.name}${s.count}`;
+      const w = measure(label, 11, 700) + 12;
+      cx -= w;
+      g.globalAlpha = s.level ? 1 : 0.45;
+      g.fillStyle = s.level ? st.color : 'rgba(255,255,255,0.08)'; rr(g, cx, wlabelY - 8, w, 16, 5); g.fill();
+      text(label, cx + w / 2, wlabelY, 11, s.level ? '#120d24' : st.color, 'center', 700);
+      g.globalAlpha = 1;
+      cx -= 4;
+    }
+    if (!shown.length) text('点武器可合成 / 出售', l.x0 + l.LW, wlabelY, 11, C.muted, 'right', 400);
+    else region('s-sets', cx, wlabelY - 10, l.x0 + l.LW - cx, 20, () => { UI.modal = { type: 'sets' }; });
+  }
   for (let i = 0; i < 6; i++) {
     const sx = l.x0 + i * (ss + 8), w = run.weapons[i];
     if (w) {
@@ -593,7 +683,7 @@ function drawPause() {
   let by = btnTop;
   button('p-resume', bx, by, bw, 44, '继续游戏', { kind: 'primary', size: 16 }, () => core.resumeGame()); by += 52;
   button('p-stats', bx, by, bw, 44, '查看属性', {}, () => { UI.modal = { type: 'stats' }; UI.statSel = null; }); by += 52;
-  button('p-mute', bx, by, bw, 44, Sfx.isMuted() ? '音效：关' : '音效：开', { icon: Sfx.isMuted() ? 'ui:mute' : 'ui:sound' }, toggleMute); by += 52;
+  soundButtons('p', bx, by, bw); by += 52;
   button('p-restart', bx, by, bw, 44, '重新开始', {}, () => confirmBox('确定重新开始吗？本局进度会丢失。', restartRun)); by += 52;
   button('p-quit', bx, by, bw, 44, '返回标题', { kind: 'danger' }, () => confirmBox('确定返回标题吗？本局进度会丢失。', toMenu));
 }
@@ -737,6 +827,35 @@ function drawStatsModal(l) {
   button('st-close', px + 16, py + ph - 58, mw - 32, 42, '关闭', { size: 14 }, closeModal);
 }
 
+/* 武器套装说明：每个套装的数量、各档加成，已达到的档高亮 */
+function drawSetsModal(l) {
+  const run = G.run, sets = run.sets || [];
+  const mw = Math.min(360, l.LW);
+  const rows = sets.map(s => {
+    const st = WEAPON_SETS[s.key];
+    const lines = st.tiers.map(([need, mods], i) => ({
+      on: s.level === i + 1,
+      s: `${need} 件：` + Object.entries(mods).map(([k, v]) => fmtStat(k, v)).join('，'),
+    }));
+    const members = Object.keys(WEAPONS).filter(id => (WEAPONS[id].tags || []).includes(s.key)).map(id => WEAPONS[id].name).join('、');
+    return { s, st, lines, members: wrap(members, mw - 32, 11, 400) };
+  });
+  const ph = 16 + 30 + rows.reduce((a, r) => a + 24 + r.lines.length * 18 + r.members.length * 15 + 10, 0) + 14 + 42 + 16;
+  const { px, py } = modalPanel(l, mw, ph);
+  text('武器套装', px + 16, py + 28, 16, C.text, 'left', 800);
+  text('同标签武器越多加成越高', px + mw - 16, py + 28, 11, C.muted, 'right', 400);
+  let y = py + 50;
+  for (const r of rows) {
+    text(`${r.st.name}`, px + 16, y + 10, 15, r.st.color, 'left', 800);
+    text(`当前 ${r.s.count} 件${r.s.next ? ` · 下一档 ${r.s.next} 件` : ' · 已满'}`, px + mw - 16, y + 10, 11, C.muted, 'right', 400);
+    y += 24;
+    for (const ln of r.lines) { text(ln.s, px + 24, y + 8, 12, ln.on ? C.pos : C.muted, 'left', ln.on ? 700 : 400); y += 18; }
+    for (const m of r.members) { text(m, px + 24, y + 7, 11, '#6f6796', 'left', 400); y += 15; }
+    y += 10;
+  }
+  button('sets-close', px + 16, py + ph - 58, mw - 32, 42, '关闭', { size: 14 }, closeModal);
+}
+
 function drawConfirm(m, l) {
   const mw = Math.min(320, l.LW);
   const lines = wrap(m.msg, mw - 40, 14, 500);
@@ -756,6 +875,7 @@ function drawModal() {
   if (m.type === 'offer' || m.type === 'weapon') drawDetailModal(m, l);
   else if (m.type === 'items') drawItemsModal(l);
   else if (m.type === 'stats') drawStatsModal(l);
+  else if (m.type === 'sets') drawSetsModal(l);
   else if (m.type === 'confirm') drawConfirm(m, l);
 }
 
@@ -786,7 +906,7 @@ export function initUI() {
   G.hooks.afterWave = () => { if (G.run.pendingLevels > 0) showLevelUp(); else showShop(); };
   G.hooks.pause = () => { UI.screen = 'pause'; UI.modal = null; };
   G.hooks.resume = () => { UI.screen = null; UI.modal = null; };
-  G.hooks.gameOver = win => { Records.save(win); UI.endWin = win; UI.screen = 'end'; UI.modal = null; };
+  G.hooks.gameOver = win => { Records.save(win); SaveGame.clear(); UI.endWin = win; UI.screen = 'end'; UI.modal = null; };
 }
 
 export function handleKey(code) {

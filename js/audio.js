@@ -93,10 +93,77 @@ export const Sfx = (() => {
     try { defs[name](); } catch (e) { /* 忽略音频异常 */ }
   }
 
+  /* ---------------- 背景音乐：代码实时合成，按拍子提前排程 ----------------
+   * 每条曲目 = 速度 + 每小节和弦（根音 MIDI 号 + 大/小调）+ 各声部节奏
+   */
+  let musicOn = storage.get('ss-music') !== '0';
+  let bus = null, track = null, nextT = 0, step = 0;
+  const midi = m => 440 * Math.pow(2, (m - 69) / 12);
+  const MAJ = [0, 4, 7, 12], MIN = [0, 3, 7, 12];
+  const TRACKS = {
+    // 菜单 / 商店：慢速、氛围铺底 + 稀疏的高音
+    menu:   { bpm: 76,  chords: [[57, MIN], [53, MAJ], [48, MAJ], [55, MAJ]], pad: true, arp: [0, 3, 5], arpType: 'sine', arpVol: 0.03 },
+    // 战斗：中速，底鼓 + 低音 + 琶音 + 踩镲
+    battle: { bpm: 112, chords: [[57, MIN], [53, MAJ], [48, MAJ], [55, MAJ]], kick: [0, 4], bass: [0, 3, 6], hat: true, arp: [0, 1, 2, 3, 4, 5, 6, 7], arpType: 'square', arpVol: 0.022 },
+    // Boss：更快更重，小调
+    boss:   { bpm: 138, chords: [[50, MIN], [46, MAJ], [48, MAJ], [45, MAJ]], kick: [0, 2, 4, 6], bass: [0, 1, 2, 3, 4, 5, 6, 7], hat: true, arp: [0, 1, 2, 3, 4, 5, 6, 7], arpType: 'sawtooth', arpVol: 0.018 },
+  };
+
+  function mnote(freq, t, dur, type, vol, f2) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.02, dur * 0.3));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(bus);
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+  function mhat(t) {
+    if (!noiseBuf) return;
+    const s = ac.createBufferSource(); s.buffer = noiseBuf;
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.025, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    let f = null;
+    try { f = ac.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 7000; } catch (e) { f = null; }
+    if (f) { s.connect(f); f.connect(g); } else s.connect(g);
+    g.connect(bus);
+    s.start(t); s.stop(t + 0.06);
+  }
+  function scheduleStep(tr, i, t) {
+    const spb = 60 / tr.bpm / 2;                      // 八分音符时长
+    const bar = Math.floor(i / 8) % tr.chords.length, s = i % 8;
+    const [root, q] = tr.chords[bar];
+    if (tr.pad && s === 0) for (const k of [0, 1, 2]) mnote(midi(root + q[k]), t, spb * 8 * 0.98, 'triangle', 0.022);
+    if (tr.kick && tr.kick.includes(s)) mnote(130, t, 0.16, 'sine', 0.16, 42);
+    if (tr.bass && tr.bass.includes(s)) mnote(midi(root - 24 + (s === 6 ? 7 : 0)), t, spb * 0.9, 'triangle', 0.08);
+    if (tr.hat && s % 2 === 1) mhat(t);
+    if (tr.arp && tr.arp.includes(s)) mnote(midi(root + 12 + q[s % 4]), t, spb * 0.8, tr.arpType, tr.arpVol);
+  }
+  function musicUpdate() {
+    if (!ac || !master || !track) return;
+    if (ac.state && ac.state !== 'running') return;
+    if (!bus) { try { bus = ac.createGain(); bus.gain.value = 0.9; bus.connect(master); } catch (e) { return; } }
+    bus.gain.value = muted || !musicOn ? 0 : 0.9;
+    if (muted || !musicOn) { nextT = 0; return; }
+    const tr = TRACKS[track], now = ac.currentTime, spb = 60 / tr.bpm / 2;
+    if (nextT < now - 0.2) { nextT = now + 0.06; step = 0; }   // 刚开始或卡顿后重新对齐
+    while (nextT < now + 0.3) {
+      try { scheduleStep(tr, step, nextT); } catch (e) { /* 忽略 */ }
+      nextT += spb; step++;
+    }
+  }
+
   return {
     init, resume, play,
     isMuted: () => muted,
     setMuted(m) { muted = m; storage.set('ss-muted', m ? '1' : '0'); },
     toggle() { this.setMuted(!muted); return muted; },
+    /* 背景音乐 */
+    setTrack(name) { if (name !== track) { track = name; nextT = 0; } },
+    musicUpdate,
+    isMusicOn: () => musicOn,
+    toggleMusic() { musicOn = !musicOn; storage.set('ss-music', musicOn ? '1' : '0'); return musicOn; },
   };
 })();

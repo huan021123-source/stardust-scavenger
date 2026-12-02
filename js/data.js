@@ -165,6 +165,35 @@ export const WEAPONS = {
 };
 export const WEAPON_PRICE_MUL = [1, 1.9, 3.4, 6];
 
+/* ---------------- 武器套装 ----------------
+ * 每把武器带 1~2 个标签；同标签的武器（同名重复也算）达到数量就获得加成，数值取已达到的最高一档。
+ */
+export const WEAPON_SETS = {
+  tool:    { name: '工具', color: '#ffb74d', tiers: [[2, { engineering: 2, harvest: 5 }], [4, { engineering: 5, harvest: 12, atkSpd: 5 }]] },
+  energy:  { name: '能量', color: '#82b1ff', tiers: [[2, { crit: 5 }], [3, { crit: 8, dmgPct: 8 }], [5, { crit: 12, dmgPct: 15 }]] },
+  heavy:   { name: '重击', color: '#ff8a65', tiers: [[2, { dmgPct: 6 }], [4, { dmgPct: 12, armor: 3 }]] },
+  precise: { name: '精准', color: '#a5d6a7', tiers: [[2, { range: 25 }], [3, { range: 45, crit: 5 }], [5, { range: 70, crit: 8, ranged: 3 }]] },
+};
+const WEAPON_TAGS = {
+  wrench: ['tool'], chainsaw: ['tool'], hammer: ['tool', 'heavy'], blade: ['energy'], harpoon: ['precise'],
+  nailgun: ['tool', 'precise'], arc: ['energy'], shotgun: ['heavy'], railgun: ['energy', 'precise'],
+  rocket: ['heavy'], disc: ['precise'], frost: ['energy'],
+};
+for (const id in WEAPON_TAGS) WEAPONS[id].tags = WEAPON_TAGS[id];
+
+/* 统计一组武器的套装情况：[{ key, count, level(0=未激活), mods, next }] */
+export function setStatus(weaponIds) {
+  const cnt = {};
+  for (const id of weaponIds) for (const t of WEAPONS[id].tags || []) cnt[t] = (cnt[t] || 0) + 1;
+  return Object.keys(WEAPON_SETS).map(key => {
+    const s = WEAPON_SETS[key], c = cnt[key] || 0;
+    let level = 0;
+    s.tiers.forEach(([need], i) => { if (c >= need) level = i + 1; });
+    const next = s.tiers[level] ? s.tiers[level][0] : null;
+    return { key, count: c, level, mods: level ? s.tiers[level - 1][1] : null, next };
+  });
+}
+
 /* ---------------- 道具 ----------------
  * rarity：1 普通 / 2 稀有 / 3 史诗 / 4 传说
  * mods：属性改动；special：特殊效果（在 core.js 里实现）

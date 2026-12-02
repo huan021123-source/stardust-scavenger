@@ -5,7 +5,7 @@
 import {
   ARENA, MAX_WAVE, MAX_ENEMIES, DIFFICULTIES, BASE_STATS, STAT_DEFS, CHARACTERS, WEAPONS, WEAPON_PRICE_MUL,
   ITEMS, ENEMIES, SPAWN_TABLE, TIER_COLORS, waveDuration, isBossWave, eliteCount, spawnRate, enemyHpMul, enemyDmgMul,
-  priceMul, dropRate, xpForLevel, setArenaForScreen,
+  priceMul, dropRate, xpForLevel, setArenaForScreen, setStatus,
 } from './data.js';
 import { G } from './state.js';
 import { Sfx } from './audio.js';
@@ -33,6 +33,19 @@ export function newRun(charId, diffKey) {
   (ch.items || []).forEach(id => { run.items[id] = (run.items[id] || 0) + 1; });
   recomputeStats();
 }
+/* 从存档恢复一局（存档只在波次之间保存，所以恢复后进入升级 / 商店） */
+export function restoreRun(s) {
+  newRun(s.char, s.diff);
+  Object.assign(run, {
+    wave: s.wave, endless: !!s.endless, stardust: s.stardust, totalDust: s.totalDust, xp: s.xp, level: s.level,
+    pendingLevels: s.pendingLevels, items: { ...s.items }, bonus: { ...s.bonus }, kills: s.kills, time: s.time,
+    shop: s.shop || [], rerolls: s.rerolls || 0, lastHarvest: s.lastHarvest || 0, lastInterest: s.lastInterest || 0,
+  });
+  run.weapons = s.weapons.map(([id, tier]) => makeWeapon(id, tier));
+  recomputeStats();
+  if (run.shop.length < 4) rollShop();
+  G.state = 'between';
+}
 export function makeWeapon(id, tier) { return { id, tier, cd: 0, atk: null, aim: 0, bx: 0, by: 0, recoil: 0, ext: 0, slotA: 0 }; }
 export function maxWeapons() { return run.char.maxWeapons || 6; }
 
@@ -48,6 +61,8 @@ export function recomputeStats() {
     for (const k in it.mods) s[k] += it.mods[k] * n;
     if (it.special) for (const k in it.special) sp[k] = (sp[k] || 0) + it.special[k] * n;
   }
+  run.sets = setStatus(run.weapons.map(w => w.id));    // 武器套装加成
+  for (const st of run.sets) add(st.mods);
   s.maxHp = Math.max(1, Math.round(s.maxHp));
   run.stats = s;
   run.special = sp;
@@ -895,7 +910,7 @@ function updateBullets(dt) {
       }
     } else if (b.kind === 'rocket') {
       b.trailT -= dt;
-      if (b.trailT <= 0 && W.particles.length < 600) {
+      if (b.trailT <= 0 && W.particles.length < (G.fxLevel ? 220 : 600)) {
         b.trailT = 0.025;
         W.particles.push({ x: b.x, y: b.y, vx: rand(-25, 25), vy: rand(-25, 25), life: 0.4, max: 0.4, size: rand(3, 5), color: '#ffb74d', drag: 2 });
       }
@@ -1077,14 +1092,14 @@ function gainXP(v) {
 
 /* ---------------- 特效 ---------------- */
 function burst(x, y, color, n, sp = 180) {
-  for (let i = 0; i < n && W.particles.length < 600; i++) {
+  for (let i = 0; i < n && W.particles.length < (G.fxLevel ? 220 : 600); i++) {
     const a = rand(0, TAU), s = rand(sp * 0.3, sp), l = rand(0.25, 0.6);
     W.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: l, max: l, size: rand(2, 4.5), color, drag: 4 });
   }
 }
 function sparks(x, y, color, n) { burst(x, y, color, n, 120); }
 function addText(x, y, s, color, size, life = 0.75) {
-  if (W.texts.length > 120) W.texts.shift();
+  if (W.texts.length > (G.fxLevel ? 50 : 120)) W.texts.shift();
   W.texts.push({ x, y, s, color, size, life, max: life });
 }
 function updateEffects(dt) {

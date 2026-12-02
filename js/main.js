@@ -6,6 +6,7 @@ import {
   now, keepScreenOn, setupShare, isMini,
 } from './platform.js';
 import { G } from './state.js';
+import { isBossWave } from './data.js';
 import { Sfx } from './audio.js';
 import * as core from './core.js';
 import { render } from './render.js';
@@ -19,7 +20,7 @@ G.ctx = canvas.getContext('2d');
 function resize() {
   const si = screenInfo();
   G.VW = si.w; G.VH = si.h;
-  G.DPR = Math.min(2, si.dpr || 1);        // 像素比封顶 2，减轻手机 GPU 压力
+  G.DPR = Math.min(G.fxLevel >= 2 ? 1 : 2, si.dpr || 1);   // 像素比封顶 2；最低画质档降到 1
   G.safeTop = si.safeTop; G.safeBottom = si.safeBottom;
   G.menuBtn = menuButtonRect();
   sizeMainCanvas(G.VW, G.VH, G.DPR);
@@ -67,15 +68,44 @@ onKey(e => {
 onHide(() => { for (const k in G.keys) G.keys[k] = false; core.pauseGame(); });
 onResize(resize);
 
+/* ---------------- 自动画质：战斗中持续掉帧就逐级降低特效 ----------------
+ * 0 档：全部特效；1 档：关掉光影 / 光晕 / 尘埃，减少粒子；2 档：再把画布分辨率降到 1 倍
+ */
+const perf = { avg: 16.7, slow: 0, fast: 0 };
+function trackPerf(ms) {
+  if (G.state !== 'playing' || ms <= 0 || ms > 100) return;   // 只统计战斗中的正常帧
+  perf.avg += (ms - perf.avg) * 0.05;
+  if (perf.avg > 24) { perf.slow += ms; perf.fast = 0; }
+  else if (perf.avg < 17.5) { perf.fast += ms; perf.slow = 0; }
+  if (perf.slow > 2500 && G.fxLevel < 2) {
+    G.fxLevel++; perf.slow = 0; perf.avg = 16.7;
+    if (G.fxLevel === 2) resize();
+  } else if (perf.fast > 20000 && G.fxLevel === 1) {
+    G.fxLevel = 0; perf.fast = 0;                             // 长时间很流畅再恢复（分辨率不再升回，避免来回切换）
+  }
+}
+
+/* 当前该放哪首背景音乐 */
+function musicTrack() {
+  if (G.state === 'playing' || G.state === 'paused') {
+    return G.run && isBossWave(G.run.wave) && G.W && !G.W.ending && !G.W.bossDead ? 'boss' : 'battle';
+  }
+  if (G.state === 'gameover' || G.state === 'victory') return null;
+  return 'menu';
+}
+
 /* ---------------- 主循环 ---------------- */
 let last = now();
 function frame() {
   const t = now();
+  trackPerf(t - last);
   const dt = Math.min(0.033, Math.max(0, (t - last) / 1000));
   last = t;
   try {
     if (G.state === 'playing') core.update(dt);
     else if (G.W && G.W.demo) core.updateDemo(dt);
+    Sfx.setTrack(musicTrack());
+    Sfx.musicUpdate();
     beginUIFrame();
     render();
     drawUI(dt, t / 1000);

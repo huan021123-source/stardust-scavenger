@@ -125,7 +125,7 @@ let lightGr = null, vignetteGr = null, vignetteKey = '', dangerGr = null;
 const MOTES = Array.from({ length: 46 }, () => ({ x: Math.random(), y: Math.random(), s: 0.6 + Math.random() * 1.8, v: 6 + Math.random() * 14, ph: Math.random() * TAU }));
 
 function drawPlayerLight() {
-  if (W.demo || !run || W.player.dead) return;
+  if (W.demo || !run || W.player.dead || G.fxLevel) return;
   if (!lightGr) {
     lightGr = ctx.createRadialGradient(0, 0, 0, 0, 0, 230);
     lightGr.addColorStop(0, 'rgba(150,200,255,0.16)');
@@ -143,7 +143,7 @@ function drawAtmosphere() {
   const VW = G.VW, VH = G.VH, t = W.time || 0;
   // 漂浮的尘埃（屏幕空间，带一点视差）
   ctx.fillStyle = '#d8d0ff';
-  for (const m of MOTES) {
+  if (!G.fxLevel) for (const m of MOTES) {
     const x = ((m.x * VW - G.cam.x * 0.15 * m.s + Math.sin(t * 0.3 + m.ph) * 20) % VW + VW) % VW;
     const y = ((m.y * VH - G.cam.y * 0.15 * m.s - t * m.v) % VH + VH) % VH;
     ctx.globalAlpha = 0.12 + 0.12 * Math.sin(t * 1.5 + m.ph);
@@ -295,6 +295,7 @@ function eyesLocal(dist, sep, r, glow = '#ffcf4a') {
 /* 立体光影：用缓存的径向渐变再填一次当前路径，光源固定在世界坐标左上方 */
 const shadeCache = new Map();
 function shade(r, ang) {
+  if (G.fxLevel) return;
   const rk = Math.max(4, Math.round(r));
   const q = ((Math.round(-ang / (TAU / 16)) % 16) + 16) % 16;
   const key = rk * 16 + q;
@@ -771,9 +772,11 @@ function drawBullets() {
       ctx.fillStyle = '#fff3c4'; circ(ctx, b.x, b.y, b.r * 0.5); ctx.fill();
     } else {
       const k = 0.022;
-      ctx.globalAlpha = 0.22; ctx.strokeStyle = b.color; ctx.lineWidth = b.r * 4;    // 外层光晕
-      ctx.beginPath(); ctx.moveTo(b.x - b.vx * k * 1.4, b.y - b.vy * k * 1.4); ctx.lineTo(b.x, b.y); ctx.stroke();
-      ctx.globalAlpha = 1;
+      if (!G.fxLevel) {   // 外层光晕
+        ctx.globalAlpha = 0.22; ctx.strokeStyle = b.color; ctx.lineWidth = b.r * 4;
+        ctx.beginPath(); ctx.moveTo(b.x - b.vx * k * 1.4, b.y - b.vy * k * 1.4); ctx.lineTo(b.x, b.y); ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
       ctx.strokeStyle = b.color; ctx.lineWidth = b.r * 1.5;
       ctx.beginPath(); ctx.moveTo(b.x - b.vx * k, b.y - b.vy * k); ctx.lineTo(b.x, b.y); ctx.stroke();
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = b.r * 0.6;
