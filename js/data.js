@@ -19,9 +19,9 @@ export const TIER_NAMES = ['普通', '稀有', '史诗', '传说'];
 export const TIER_ROMAN = ['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ'];
 
 export const DIFFICULTIES = {
-  easy:   { name: '轻松', hp: 0.75, dmg: 0.7, rate: 0.85, desc: '敌人更脆弱，适合熟悉玩法' },
+  easy:   { name: '轻松', hp: 0.65, dmg: 0.6, rate: 0.8, desc: '敌人更脆弱，适合熟悉玩法' },
   normal: { name: '标准', hp: 1.0,  dmg: 1.0, rate: 1.0,  desc: '推荐的平衡体验' },
-  hard:   { name: '噩梦', hp: 1.35, dmg: 1.4, rate: 1.15, desc: '敌人更多更强，考验构筑' },
+  hard:   { name: '噩梦', hp: 1.25, dmg: 1.3, rate: 1.1, desc: '敌人更多更强，考验构筑' },
 };
 
 /* ---------------- 属性 ---------------- */
@@ -221,7 +221,7 @@ export const ITEMS = {
   mine:      { name: '地雷投放器', rarity: 2, price: 28, mods: {}, special: { mine: 1 }, desc: '定期在身边布雷，敌人踩中即爆炸（伤害随工程学提升）' },
   drone:     { name: '环绕无人机', rarity: 2, price: 32, mods: {}, special: { drone: 1 }, desc: '一架无人机环绕你飞行，撞击敌人（伤害随工程学提升）' },
   adrenaline:{ name: '肾上腺素', rarity: 2, price: 26, mods: { dmgPct: 5, speed: 5, atkSpd: 5 } },
-  piggy:     { name: '储蓄芯片', rarity: 2, price: 25, mods: {}, special: { interest: 1 }, desc: '每波结束获得当前星屑 10% 的利息（最多 20）' },
+  piggy:     { name: '储蓄芯片', rarity: 2, price: 25, mods: {}, special: { interest: 1 }, max: 2, desc: '每波结束获得当前星屑 10% 的利息（最多 20）' },
   helmet:    { name: '钛合金头盔', rarity: 2, price: 28, mods: { armor: 3, maxHp: 3, speed: -3 } },
   regenCore: { name: '再生核心', rarity: 2, price: 28, mods: { regen: 4, maxHp: 2 } },
   spikes:    { name: '尖刺外壳', rarity: 2, price: 26, mods: { armor: 1 }, special: { thorns: 1 }, desc: '被敌人撞到时，对其反弹伤害' },
@@ -229,7 +229,7 @@ export const ITEMS = {
   goggles:   { name: '夜视仪', rarity: 2, price: 28, mods: { crit: 5, range: 20 } },
   powder:    { name: '火药桶', rarity: 2, price: 30, mods: { dmgPct: 3 }, special: { boom: 1 }, desc: '敌人死亡时有 15% 几率爆炸，伤及周围敌人' },
   jetpack:   { name: '推进背包', rarity: 2, price: 27, mods: { speed: 8, dodge: 3 } },
-  scrapbag:  { name: '拾荒袋', rarity: 2, price: 24, mods: { pickup: 20 }, special: { doubleDrop: 1 }, desc: '敌人有 10% 几率掉落双倍星屑' },
+  scrapbag:  { name: '拾荒袋', rarity: 2, price: 24, mods: { pickup: 20 }, special: { doubleDrop: 1 }, max: 3, desc: '敌人有 10% 几率掉落双倍星屑' },
   berserk:   { name: '狂暴芯片', rarity: 2, price: 27, mods: { dmgPct: 12, armor: -2 } },
 
   reactor:   { name: '微型反应堆', rarity: 3, price: 55, mods: { dmgPct: 12, atkSpd: 8, maxHp: -3 } },
@@ -237,7 +237,7 @@ export const ITEMS = {
   barrel:    { name: '精密枪管', rarity: 3, price: 52, mods: { ranged: 5, range: 40 } },
   phoenix:   { name: '凤凰羽', rarity: 3, price: 60, mods: {}, special: { revive: 1 }, max: 2, desc: '死亡时消耗此道具，满血复活并震退周围敌人' },
   medbay:    { name: '急救舱', rarity: 3, price: 50, mods: { maxHp: 8, regen: 3 } },
-  luckycat:  { name: '招财猫', rarity: 3, price: 50, mods: { luck: 25, harvest: 8 } },
+  luckycat:  { name: '招财猫', rarity: 3, price: 50, mods: { luck: 25, harvest: 8 }, max: 2 },
   overclock: { name: '超频模块', rarity: 3, price: 48, mods: { atkSpd: 18, regen: -2 } },
   rage:      { name: '绝境协议', rarity: 3, price: 45, mods: { maxHp: 3 }, special: { rage: 1 }, desc: '生命低于 50% 时，伤害 +30%' },
   shieldgen: { name: '护盾发生器', rarity: 3, price: 55, mods: { armor: 2 }, special: { shield: 1 }, desc: '每 8 秒充能一层护盾，抵挡一次伤害' },
@@ -248,7 +248,7 @@ export const ITEMS = {
   hydra:     { name: '九头蛇弹匣', rarity: 4, price: 110, mods: { ranged: 3 }, special: { multishot: 1 }, desc: '远程武器每次多发射 1 枚弹丸' },
   titan:     { name: '泰坦装甲', rarity: 4, price: 100, mods: { armor: 8, maxHp: 15, speed: -8 } },
   crown:     { name: '血族王冠', rarity: 4, price: 105, mods: { lifesteal: 10, dmgPct: 10, regen: -3 } },
-  midas:     { name: '点金手', rarity: 4, price: 90, mods: { harvest: 25 }, special: { doubleDrop: 2 }, desc: '敌人有 20% 几率掉落双倍星屑' },
+  midas:     { name: '点金手', rarity: 4, price: 90, mods: { harvest: 25 }, special: { doubleDrop: 2 }, max: 1, desc: '敌人有 20% 几率掉落双倍星屑' },
 };
 
 /* ---------------- 敌人 ----------------
@@ -263,22 +263,28 @@ export const ENEMIES = {
   charger:  { name: '冲锋犀',   hp: 14,   hpPer: 4.2, dmg: 2, dmgPer: 0.5,  spd: 72,  r: 17, drop: 2,  color: '#b64a45', dark: '#4a1513', ai: 'charger', knockRes: 0.3 },
   splitter: { name: '分裂囊',   hp: 12,   hpPer: 3.2, dmg: 1, dmgPer: 0.4,  spd: 78,  r: 18, drop: 2,  color: '#b85479', dark: '#4d1830', split: 3 },
   hive:     { name: '孵化巢',   hp: 55,   hpPer: 13,  dmg: 1, dmgPer: 0.35, spd: 28,  r: 26, drop: 5,  color: '#86706a', dark: '#36261f', ai: 'hive', knockRes: 1 },
-  elite:    { name: '重甲虫卫', hp: 600,  hpPer: 60,  dmg: 3, dmgPer: 0.7,  spd: 70,  r: 40, drop: 25, color: '#c9a646', dark: '#4f3d0c', ai: 'elite', knockRes: 1, bar: true, noDropScale: true },
-  queen:    { name: '星屑虫后', hp: 4500, hpPer: 0,   dmg: 5, dmgPer: 0,    spd: 65,  r: 62, drop: 0,  color: '#a646bf', dark: '#3a0f4f', ai: 'boss', knockRes: 1, bar: true },
+  bomber:   { name: '自爆虫',   hp: 6,    hpPer: 2.2, dmg: 4, dmgPer: 0.9,  spd: 118, r: 13, drop: 1,  color: '#c9663a', dark: '#4a1d0c', ai: 'bomber' },
+  sniper:   { name: '狙击虫',   hp: 10,   hpPer: 2.8, dmg: 3, dmgPer: 0.8,  spd: 70,  r: 15, drop: 2,  color: '#5f7fa8', dark: '#1d2b40', ai: 'sniper' },
+  burrower: { name: '钻地虫',   hp: 14,   hpPer: 3.6, dmg: 3, dmgPer: 0.7,  spd: 150, r: 16, drop: 2,  color: '#8a6a4a', dark: '#33220f', ai: 'burrow', knockRes: 0.5 },
+  elite:    { name: '重甲虫卫', hp: 260,  hpPer: 70,  dmg: 3, dmgPer: 0.7,  spd: 70,  r: 40, drop: 25, color: '#c9a646', dark: '#4f3d0c', ai: 'elite', knockRes: 1, bar: true, noDropScale: true },
+  queen:    { name: '星屑虫后', hp: 6500, hpPer: 0,   dmg: 5, dmgPer: 0,    spd: 65,  r: 62, drop: 0,  color: '#a646bf', dark: '#3a0f4f', ai: 'boss', knockRes: 1, bar: true },
 };
 
 /* 刷怪表：[类型, 权重, 从第几波开始出现] */
 export const SPAWN_TABLE = [
   ['crawler', 10, 1],
   ['darter', 5, 2],
-  ['spitter', 3, 4],
-  ['brute', 2, 5],
+  ['spitter', 3.5, 4],
+  ['brute', 2.5, 5],
+  ['bomber', 2.5, 6],
   ['charger', 2.5, 7],
+  ['sniper', 1.5, 8],
   ['splitter', 2, 9],
   ['hive', 0.5, 11],
+  ['burrower', 1.6, 12],
 ];
 /* 精英波：波次 → 精英数量 */
-export const ELITE_WAVES = { 10: 1, 15: 1, 18: 2 };
+export const ELITE_WAVES = { 5: 1, 10: 2, 15: 2, 18: 3 };
 
 /* ---------------- 模式 ----------------
  * 正常模式：第 1~20 波，第 20 波击败星屑虫后即通关。
@@ -294,9 +300,10 @@ export function eliteCount(w) {
 
 /* ---------------- 成长曲线 ---------------- */
 export function waveDuration(w) { return Math.min(60, 15 + w * 5); }                 // Boss 波没有倒计时（见 isBossWave）
-export function spawnRate(w) { return 1.3 + w * 0.3; }                              // 每秒刷怪数
-export function enemyHpMul(w) { return 1 + 0.006 * (w - 1) * (w - 1); }             // 后期敌人生命加速成长
-export function enemyDmgMul(w) { return 1 + 0.0025 * (w - 1) * (w - 1); }           // 后期敌人伤害加速成长
-export function priceMul(w) { return 1 + 0.12 * (w - 1) + 0.002 * (w - 1) * (w - 1); } // 商店价格随波次上涨
-export function dropRate(w) { return Math.max(0.5, Math.min(1, 1.05 - 0.028 * w)); }   // 普通敌人掉星屑的几率
+export function spawnRate(w) { return 1.3 + w * 0.3 + 0.006 * w * w; }                             // 每秒刷怪数
+export function enemyHpMul(w) { const x = w - 1; return 1 + 0.02 * x + 0.01 * x * x + 0.0005 * x * x * x; } // 敌人生命随波次加速成长
+export function enemyDmgMul(w) { return 1 + 0.02 * (w - 1) + 0.004 * (w - 1) * (w - 1); } // 敌人伤害随波次加速成长
+export function enemySpdMul(w) { return 1 + 0.012 * (w - 1); }                       // 敌人每波略微变快
+export function priceMul(w) { return 1 + 0.15 * (w - 1) + 0.006 * (w - 1) * (w - 1); } // 商店价格随波次上涨
+export function dropRate(w) { return Math.max(0.35, Math.min(1, 1.05 - 0.035 * w)); }  // 普通敌人掉星屑的几率
 export function xpForLevel(lv) { return (lv + 3) * (lv + 3); }                      // 升到下一级所需经验

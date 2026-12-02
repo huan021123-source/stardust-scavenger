@@ -5,7 +5,7 @@
 import {
   ARENA, MAX_WAVE, MAX_ENEMIES, DIFFICULTIES, BASE_STATS, STAT_DEFS, CHARACTERS, WEAPONS, WEAPON_PRICE_MUL,
   ITEMS, ENEMIES, SPAWN_TABLE, TIER_COLORS, waveDuration, isBossWave, eliteCount, spawnRate, enemyHpMul, enemyDmgMul,
-  priceMul, dropRate, xpForLevel, setArenaForScreen, setStatus,
+  priceMul, dropRate, xpForLevel, setArenaForScreen, setStatus, enemySpdMul,
 } from './data.js';
 import { G } from './state.js';
 import { Sfx } from './audio.js';
@@ -459,7 +459,7 @@ function spawnEnemy(type, x, y, opt = {}) {
   const e = {
     type, d, x, y, r: d.r, hp, maxHp: hp,
     dmg: Math.max(1, Math.round((d.dmg + d.dmgPer * (w - 1)) * enemyDmgMul(w) * run.diff.dmg)),
-    spd: d.spd * rand(0.9, 1.1), vx: 0, vy: 0, kx: 0, ky: 0, flash: 0, slow: 0, slowAmt: 0,
+    spd: d.spd * enemySpdMul(w) * rand(0.9, 1.1), vx: 0, vy: 0, kx: 0, ky: 0, flash: 0, slow: 0, slowAmt: 0,
     t: rand(0, 10), seed: rand(0, TAU), cd: rand(1, 2.5), cd2: 4, cd3: 3, cd4: 1.5,
     state: 'move', st: 0, cx: 1, cy: 0, dirSign: Math.random() < 0.5 ? -1 : 1, wa: rand(0, TAU),
     face: 0, spawnT: 0.25, phase: 1, spa: 0, spiralT: 0, spiralAcc: 0,
@@ -495,6 +495,58 @@ function updateEnemies(dt) {
     e.face = Math.atan2(uy, ux);
     let vx = 0, vy = 0;
     switch (e.d.ai) {
+      case 'bomber': {   // 自爆虫：靠近后停下引信闪烁，然后范围爆炸
+        if (e.state === 'move') {
+          vx = ux * spd; vy = uy * spd;
+          if (d < 85) { e.state = 'fuse'; e.st = 0.7; }
+        } else {
+          e.st -= dt;
+          if (e.st <= 0) {
+            e.dead = true;
+            const R = 95;
+            if (!p.dead && d < R + p.r) hurtPlayer(e.dmg, null);
+            W.rings.push({ x: e.x, y: e.y, r: 15, maxR: R, life: 0.35, max: 0.35, color: '#ff7a3d', width: 7 });
+            burst(e.x, e.y, '#ff9a3d', 22, 300); burst(e.x, e.y, '#fff1d6', 8, 160);
+            W.shake = Math.max(W.shake, 6);
+            Sfx.play('explode');
+          }
+        }
+        break;
+      }
+      case 'sniper': {   // 狙击虫：远远保持距离，激光瞄准 1 秒后打出高速子弹
+        if (e.state === 'aim') {
+          e.st -= dt;
+          if (e.st > 0.35) { e.cx = ux; e.cy = uy; }          // 最后 0.35 秒锁定方向，给玩家躲的机会
+          if (e.st <= 0) {
+            e.state = 'move'; e.cd = rand(3, 4.2);
+            fireEnemyBullet(e.x + e.cx * e.r, e.y + e.cy * e.r, Math.atan2(e.cy, e.cx), 560, e.dmg, 6, '#ff3d3d');
+            Sfx.play('rail', 0.1);
+          }
+        } else {
+          if (d > 480) { vx = ux * spd; vy = uy * spd; }
+          else if (d < 360) { vx = -ux * spd; vy = -uy * spd; }
+          else { vx = -uy * spd * 0.5 * e.dirSign; vy = ux * spd * 0.5 * e.dirSign; }
+          e.cd -= dt;
+          if (e.cd <= 0 && d < 620 && !p.dead) { e.state = 'aim'; e.st = 1.0; e.cx = ux; e.cy = uy; }
+        }
+        break;
+      }
+      case 'burrow': {   // 钻地虫：地下（无法被攻击）快速逼近，在脚边钻出，过一会再钻回去
+        if (e.state === 'move') e.state = 'under';
+        if (e.state === 'under') {
+          e.hidden = true;
+          vx = ux * spd * 1.35; vy = uy * spd * 1.35;
+          if (d < 55) { e.state = 'emerge'; e.st = 0.55; }
+        } else if (e.state === 'emerge') {
+          e.st -= dt;
+          if (e.st <= 0) { e.state = 'up'; e.st = 3.5; e.hidden = false; burst(e.x, e.y, '#8a6a4a', 12, 160); }
+        } else {
+          vx = ux * spd * 0.6; vy = uy * spd * 0.6;
+          e.st -= dt;
+          if (e.st <= 0) { e.state = 'under'; burst(e.x, e.y, '#8a6a4a', 10, 120); }
+        }
+        break;
+      }
       case 'ranged': {
         if (d > 330) { vx = ux * spd; vy = uy * spd; }
         else if (d < 220) { vx = -ux * spd; vy = -uy * spd; }
@@ -556,7 +608,7 @@ function updateEnemies(dt) {
     const kd = Math.exp(-10 * dt); e.kx *= kd; e.ky *= kd;
     e.x = clamp(e.x, e.r * 0.5, ARENA.w - e.r * 0.5);
     e.y = clamp(e.y, e.r * 0.5, ARENA.h - e.r * 0.5);
-    if (!p.dead && e.spawnT <= 0) {
+    if (!p.dead && e.spawnT <= 0 && !e.hidden) {
       const lim = e.r + p.r - 4;
       if (d2(e.x, e.y, p.x, p.y) < lim * lim) hurtPlayer(e.dmg, e);
     }
@@ -717,7 +769,7 @@ function hitWithWeapon(e, def, tier, dx, dy, mul) {
 
 function explode(x, y, R, dmg, o = {}) {
   for (const e of W.enemies) {
-    if (e.dead) continue;
+    if (e.dead || e.hidden) continue;
     const lim = R + e.r, dd = d2(x, y, e.x, e.y);
     if (dd > lim * lim) continue;
     const dl = Math.sqrt(dd) || 1;
@@ -742,7 +794,7 @@ function processBooms() {
 function nearestEnemy(x, y, range) {
   let best = null, bd = Infinity;
   for (const e of W.enemies) {
-    if (e.dead || e.spawnT > 0.15) continue;
+    if (e.dead || e.hidden || e.spawnT > 0.15) continue;
     const dd = d2(x, y, e.x, e.y), lim = range + e.r;
     if (dd < lim * lim && dd < bd) { bd = dd; best = e; }
   }
@@ -802,7 +854,7 @@ function updateMelee(w, def, dt) {
       a.peaked = true;
       const R = def.aoe[w.tier];
       for (const e of W.enemies) {
-        if (e.dead) continue;
+        if (e.dead || e.hidden) continue;
         const lim = R + e.r, dd = d2(tx, ty, e.x, e.y);
         if (dd > lim * lim) continue;
         const dl = Math.sqrt(dd) || 1;
@@ -815,7 +867,7 @@ function updateMelee(w, def, dt) {
     }
   } else if (f <= 0.8) {
     for (const e of W.enemies) {
-      if (e.dead || a.hit.has(e)) continue;
+      if (e.dead || e.hidden || a.hit.has(e)) continue;
       const lim = def.hitR + e.r;
       if (segDist2(e.x, e.y, a.px, a.py, tx, ty) < lim * lim) {
         a.hit.add(e);
@@ -860,7 +912,7 @@ function fireRail(w, def, ang, range, multi) {
     const cx = Math.cos(a), cy = Math.sin(a);
     const x1 = w.bx, y1 = w.by, x2 = x1 + cx * range, y2 = y1 + cy * range;
     for (const e of W.enemies) {
-      if (e.dead) continue;
+      if (e.dead || e.hidden) continue;
       const lim = e.r + 7;
       if (segDist2(e.x, e.y, x1, y1, x2, y2) < lim * lim) hitWithWeapon(e, def, w.tier, cx, cy, 1);
     }
@@ -876,7 +928,7 @@ function chainFrom(first, b) {
   for (let i = 0; i < b.chain; i++) {
     let best = null, bd = 210 * 210;
     for (const e of W.enemies) {
-      if (e.dead || visited.has(e)) continue;
+      if (e.dead || e.hidden || visited.has(e)) continue;
       const dd = d2(cur.x, cur.y, e.x, e.y);
       if (dd < bd) { bd = dd; best = e; }
     }
@@ -919,7 +971,7 @@ function updateBullets(dt) {
     if (b.kind !== 'disc' && b.dist > b.maxDist) { if (b.explode) explodeBullet(b); b.dead = true; continue; }
     if (b.x < -60 || b.y < -60 || b.x > ARENA.w + 60 || b.y > ARENA.h + 60) { b.dead = true; continue; }
     for (const e of W.enemies) {
-      if (e.dead || b.hit.has(e) || e.spawnT > 0.15) continue;
+      if (e.dead || e.hidden || b.hit.has(e) || e.spawnT > 0.15) continue;
       const lim = e.r + b.r;
       if (d2(b.x, b.y, e.x, e.y) > lim * lim) continue;
       b.hit.add(e);
@@ -980,7 +1032,7 @@ function updateStructures(dt) {
     m.t += dt;
     if (m.arm > 0) { m.arm -= dt; continue; }
     for (const e of W.enemies) {
-      if (e.dead) continue;
+      if (e.dead || e.hidden) continue;
       const lim = e.r + 14;
       if (d2(m.x, m.y, e.x, e.y) < lim * lim) { m.dead = true; explode(m.x, m.y, 85, structDamage(10, 1.5), { color: '#ffd54f' }); break; }
     }
@@ -996,7 +1048,7 @@ function updateStructures(dt) {
       const x = p.x + Math.cos(a) * 80, y = p.y + Math.sin(a) * 80;
       W.dronePos.push({ x, y, a });
       for (const e of W.enemies) {
-        if (e.dead) continue;
+        if (e.dead || e.hidden) continue;
         const lim = e.r + 11;
         if (d2(x, y, e.x, e.y) < lim * lim && W.time - (e.droneT || -9) > 0.4) {
           e.droneT = W.time;

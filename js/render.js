@@ -321,10 +321,24 @@ function drawEnemy(e) {
   const col = fl ? '#ffffff' : d.color, dark = fl ? '#ffffff' : d.dark;
   ctx.save();
   ctx.translate(e.x, e.y);
+  if (e.type === 'burrower' && (e.state === 'under' || e.state === 'emerge')) {   // 地下：只露出翻动的土包
+    const em = e.state === 'emerge';
+    const sh = em ? Math.sin(e.t * 50) * 2 : 0;
+    ctx.fillStyle = '#3a2c1e';
+    ctx.beginPath(); ell(ctx, sh, 2, r * (em ? 1.2 : 0.9), r * (em ? 0.6 : 0.42)); ctx.fill();
+    ctx.fillStyle = '#5a4430';
+    for (let k = 0; k < 4; k++) { circ(ctx, Math.cos(e.t * 9 + k * 1.6) * r * 0.6 + sh, Math.sin(e.t * 7 + k) * r * 0.25, r * 0.16); ctx.fill(); }
+    if (em) { ctx.strokeStyle = 'rgba(255,90,60,0.7)'; ctx.lineWidth = 2; circ(ctx, 0, 0, r * 1.5); ctx.stroke(); }
+    ctx.restore();
+    return;
+  }
   ctx.fillStyle = 'rgba(0,0,0,0.28)';
   ctx.beginPath(); ell(ctx, 0, r * 0.75, r * 0.95, r * 0.38); ctx.fill();
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   switch (e.type) {
+    case 'bomber': drawBomber(e, r, col, dark); break;
+    case 'sniper': drawSniper(e, r, col, dark); break;
+    case 'burrower': drawBurrower(e, r, col, dark); break;
     case 'crawler': case 'mini': drawBug(e, r, col, dark); break;
     case 'darter': drawDarter(e, r, col, dark); break;
     case 'spitter': drawSpitter(e, r, col, dark); break;
@@ -365,6 +379,65 @@ function drawBug(e, r, col, dark) {
   ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 1.2;      // 甲壳分节
   ctx.beginPath(); ctx.arc(-r * 0.9, 0, r * 0.9, -0.9, 0.9); ctx.stroke();
   eyesLocal(r * 0.5, r * 0.3, r * 0.24, '#ffd54a');
+}
+
+function drawBomber(e, r, col, dark) {
+  const fuse = e.state === 'fuse';
+  if (fuse) {   // 爆炸范围预警
+    ctx.globalAlpha = 0.18 + 0.2 * Math.sin(e.t * 40);
+    ctx.fillStyle = '#ff5a3d'; circ(ctx, 0, 0, 95); ctx.fill();
+    ctx.globalAlpha = 0.8; ctx.strokeStyle = '#ff7a3d'; ctx.lineWidth = 2; circ(ctx, 0, 0, 95); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  const s = fuse ? 1 + (0.7 - e.st) * 0.35 : 1 + Math.sin(e.t * 6) * 0.04;
+  ctx.rotate(e.face);
+  ctx.fillStyle = fuse && Math.floor(e.t * 16) % 2 ? '#fff1d6' : col;
+  circ(ctx, 0, 0, r * s); ctx.fill();
+  shade(r * s, e.face);
+  ctx.lineWidth = 1.6; ctx.strokeStyle = dark; ctx.stroke();
+  ctx.strokeStyle = '#ffd166'; ctx.globalAlpha = 0.75; ctx.lineWidth = 1.5;   // 发光的裂纹
+  ctx.beginPath(); ctx.moveTo(-r * 0.5, -r * 0.2); ctx.lineTo(-r * 0.1, r * 0.1); ctx.lineTo(r * 0.2, -r * 0.3); ctx.moveTo(-r * 0.2, r * 0.5); ctx.lineTo(r * 0.1, r * 0.15); ctx.stroke();
+  ctx.globalAlpha = 1;
+  eyesLocal(r * 0.55, r * 0.28, r * 0.2, '#ffd166');
+}
+
+function drawSniper(e, r, col, dark) {
+  const aiming = e.state === 'aim';
+  const dir = aiming ? Math.atan2(e.cy, e.cx) : e.face;
+  if (aiming) {   // 瞄准激光：最后锁定时变粗变亮
+    const lock = e.st <= 0.35;
+    ctx.save(); ctx.rotate(dir);
+    ctx.globalAlpha = lock ? 0.85 : 0.35;
+    ctx.strokeStyle = '#ff3d3d'; ctx.lineWidth = lock ? 2.5 : 1.2;
+    ctx.beginPath(); ctx.moveTo(r * 1.6, 0); ctx.lineTo(900, 0); ctx.stroke();
+    ctx.restore();
+  }
+  ctx.rotate(dir);
+  ctx.fillStyle = dark; rr(ctx, r * 0.6, -r * 0.16, r * 1.1, r * 0.32, r * 0.1); ctx.fill();   // 长吻
+  ctx.fillStyle = col;
+  ctx.beginPath(); ell(ctx, 0, 0, r * 1.1, r * 0.75); ctx.fill();
+  shade(r, dir);
+  ctx.lineWidth = 1.6; ctx.strokeStyle = dark; ctx.stroke();
+  ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(-r * 0.3, -r * 0.6); ctx.lineTo(-r * 0.3, r * 0.6); ctx.stroke();
+  ctx.fillStyle = aiming ? '#ff3d3d' : '#ff8a8a';
+  ctx.globalAlpha = 0.35; circ(ctx, r * 0.55, 0, r * 0.32); ctx.fill(); ctx.globalAlpha = 1;
+  circ(ctx, r * 0.55, 0, r * 0.15); ctx.fill();   // 单只瞄准眼
+}
+
+function drawBurrower(e, r, col, dark) {
+  ctx.rotate(e.face);
+  ctx.fillStyle = dark;
+  for (const s of [-1, 1]) {   // 钻头般的前颚
+    ctx.beginPath(); ctx.moveTo(r * 0.6, s * r * 0.15); ctx.lineTo(r * 1.45, s * r * 0.35); ctx.lineTo(r * 0.7, s * r * 0.55); ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = col;
+  ctx.beginPath(); ell(ctx, 0, 0, r * 1.05, r * 0.9); ctx.fill();
+  shade(r, e.face);
+  ctx.lineWidth = 1.8; ctx.strokeStyle = dark; ctx.stroke();
+  ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 1.4;
+  for (const x of [-0.5, -0.15, 0.2]) { ctx.beginPath(); ctx.arc(r * x - r * 0.6, 0, r * 0.75, -0.75, 0.75); ctx.stroke(); }
+  eyesLocal(r * 0.55, r * 0.3, r * 0.16, '#ff8a3d');
 }
 
 function drawDarter(e, r, col, dark) {
