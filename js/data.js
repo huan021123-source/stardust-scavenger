@@ -267,7 +267,9 @@ export const ENEMIES = {
   sniper:   { name: '狙击虫',   hp: 10,   hpPer: 2.8, dmg: 3, dmgPer: 0.8,  spd: 70,  r: 15, drop: 2,  color: '#5f7fa8', dark: '#1d2b40', ai: 'sniper' },
   burrower: { name: '钻地虫',   hp: 14,   hpPer: 3.6, dmg: 3, dmgPer: 0.7,  spd: 150, r: 16, drop: 2,  color: '#8a6a4a', dark: '#33220f', ai: 'burrow', knockRes: 0.5 },
   elite:    { name: '重甲虫卫', hp: 260,  hpPer: 70,  dmg: 3, dmgPer: 0.7,  spd: 70,  r: 40, drop: 25, color: '#c9a646', dark: '#4f3d0c', ai: 'elite', knockRes: 1, bar: true, noDropScale: true },
-  queen:    { name: '星屑虫后', hp: 6500, hpPer: 0,   dmg: 5, dmgPer: 0,    spd: 65,  r: 62, drop: 0,  color: '#a646bf', dark: '#3a0f4f', ai: 'boss', knockRes: 1, bar: true },
+  queen:    { name: '星屑虫后', hp: 6500, hpPer: 0,   dmg: 5, dmgPer: 0,    spd: 65,  r: 62, drop: 0,  color: '#a646bf', dark: '#3a0f4f', ai: 'boss', knockRes: 1, bar: true, boss: true },
+  warden:   { name: '熔岩巨甲', hp: 7000, hpPer: 0,   dmg: 6, dmgPer: 0,    spd: 52,  r: 64, drop: 0,  color: '#7a3b2e', dark: '#2a0f0a', ai: 'warden', knockRes: 1, bar: true, boss: true },
+  carrier:  { name: '虫群母舰', hp: 5500, hpPer: 0,   dmg: 5, dmgPer: 0,    spd: 80,  r: 58, drop: 0,  color: '#4f6b4a', dark: '#16241a', ai: 'carrier', knockRes: 1, bar: true, boss: true },
 };
 
 /* 刷怪表：[类型, 权重, 从第几波开始出现] */
@@ -292,6 +294,9 @@ export const ELITE_WAVES = { 5: 1, 10: 2, 15: 2, 18: 3 };
  *           每 10 波（30、40……）虫后再次登场，其余每 5 波出精英，精英数量逐渐增加。
  */
 export function isBossWave(w) { return w === MAX_WAVE || (w > MAX_WAVE && w % 10 === 0); }
+/* 第 20 波固定是星屑虫后；无尽模式里三个 Boss 每 10 波轮换 */
+const BOSS_ROTATION = ['queen', 'warden', 'carrier'];
+export function bossFor(w) { return w <= MAX_WAVE ? 'queen' : BOSS_ROTATION[Math.floor(w / 10 - 2) % 3]; }
 export function eliteCount(w) {
   if (ELITE_WAVES[w]) return ELITE_WAVES[w];
   if (w > MAX_WAVE && w % 5 === 0 && !isBossWave(w)) return 2 + Math.floor((w - MAX_WAVE) / 10);

@@ -6,7 +6,10 @@
  *    simMany('rivet', 'normal', 10, 0, true)       // 站着不动 + 像会玩的人一样挑东西买
  *  走位水平：1 = 全力躲避，0 = 站着不动。smart = true 时优先买武器 / 合成 / 输出道具。
  * ========================================================= */
-import { ARENA, ITEMS, STAT_BY_KEY } from '../js/data.js';
+import { ARENA, ITEMS } from '../js/data.js';
+import { Records } from '../js/ui.js';
+
+Records.progress = () => [];   // 模拟时不累计成就、不解锁角色
 
 const { G, core, UI, actions } = globalThis.__dev;
 let skill = 1, smart = false, taken = 0, minHp = Infinity, bought = 0;

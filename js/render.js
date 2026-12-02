@@ -1,7 +1,7 @@
 /* =========================================================
  *  星屑拾荒者 · 战场渲染与 HUD
  * ========================================================= */
-import { ARENA, MAX_WAVE, TIER_COLORS, WEAPONS, xpForLevel } from './data.js';
+import { ARENA, MAX_WAVE, TIER_COLORS, WEAPONS, ENEMIES, xpForLevel } from './data.js';
 import { G } from './state.js';
 import { createOffscreenCanvas, isMini, FONT } from './platform.js';
 import { Sfx } from './audio.js';
@@ -101,6 +101,7 @@ export function render() {
   ctx.translate(-G.cam.x, -G.cam.y);
   drawArena();
   drawPlayerLight();
+  drawHazards();
   drawMarkers();
   drawMines();
   drawPickups();
@@ -197,7 +198,7 @@ function drawArena() {
 function drawMarkers() {
   ctx.lineCap = 'round';
   for (const m of W.markers) {
-    const big = m.type === 'elite' || m.type === 'queen';
+    const big = !!ENEMIES[m.type].bar;
     const k = 1 - m.t / m.max;
     const s = (big ? 26 : 10) * (0.75 + 0.25 * Math.sin(W.time * 18));
     ctx.strokeStyle = big ? 'rgba(255,215,64,0.9)' : 'rgba(255,82,110,0.85)';
@@ -348,6 +349,8 @@ function drawEnemy(e) {
     case 'splitter': drawSplitter(e, r, col, dark); break;
     case 'hive': drawHive(e, r, col, dark); break;
     case 'queen': drawQueen(e, r, col, dark); break;
+    case 'warden': drawWarden(e, r, col, dark); break;
+    case 'carrier': drawCarrier(e, r, col, dark); break;
   }
   ctx.restore();
   if (e.slow > 0 && !fl) { ctx.globalAlpha = 0.28; ctx.fillStyle = '#84ffff'; circ(ctx, e.x, e.y, r * 1.05); ctx.fill(); ctx.globalAlpha = 1; }
@@ -379,6 +382,55 @@ function drawBug(e, r, col, dark) {
   ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 1.2;      // 甲壳分节
   ctx.beginPath(); ctx.arc(-r * 0.9, 0, r * 0.9, -0.9, 0.9); ctx.stroke();
   eyesLocal(r * 0.5, r * 0.3, r * 0.24, '#ffd54a');
+}
+
+function drawWarden(e, r, col, dark) {
+  const ph = e.phase;
+  ctx.rotate(e.face);
+  const step = Math.sin(e.t * 4) * r * 0.06;
+  ctx.fillStyle = dark;                                   // 四条粗腿
+  for (const s of [-1, 1]) for (const fx of [0.45, -0.45]) { circ(ctx, r * fx + step * s, s * r * 0.9, r * 0.24); ctx.fill(); }
+  ctx.fillStyle = e.flash > 0 ? '#ffffff' : col;           // 六边形甲壳
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; const px = Math.cos(a) * r * 1.0, py = Math.sin(a) * r * 0.85; if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }
+  ctx.closePath(); ctx.fill();
+  shade(r, e.face);
+  ctx.lineWidth = 3; ctx.strokeStyle = dark; ctx.stroke();
+  const glow = ph === 2 ? 0.85 + 0.15 * Math.sin(e.t * 10) : 0.55 + 0.2 * Math.sin(e.t * 3);
+  ctx.globalAlpha = glow; ctx.strokeStyle = '#ff8a3d'; ctx.lineWidth = 3;   // 熔岩裂纹
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.6, -r * 0.1); ctx.lineTo(-r * 0.2, r * 0.15); ctx.lineTo(r * 0.15, -r * 0.2); ctx.lineTo(r * 0.5, r * 0.1);
+  ctx.moveTo(-r * 0.3, -r * 0.55); ctx.lineTo(-r * 0.1, -r * 0.25); ctx.moveTo(0, r * 0.6); ctx.lineTo(r * 0.1, r * 0.25);
+  ctx.stroke(); ctx.globalAlpha = 1;
+  ctx.fillStyle = dark; circ(ctx, r * 0.88, 0, r * 0.34); ctx.fill();     // 头部
+  eyesLocal(r * 1.0, r * 0.15, r * 0.11, ph === 2 ? '#ff3d3d' : '#ff9a3d');
+}
+
+function drawCarrier(e, r, col, dark) {
+  ctx.rotate(e.face);
+  const flap = Math.sin(e.t * 9) * 0.2;
+  ctx.fillStyle = 'rgba(170,210,160,0.22)';               // 半透明膜翅
+  for (const s of [-1, 1]) { ctx.beginPath(); ell(ctx, -r * 0.1, s * r * 0.85, r * 0.9, r * 0.35, s * (0.35 + flap)); ctx.fill(); }
+  ctx.fillStyle = e.flash > 0 ? '#ffffff' : col;           // 纺锤形舰体
+  ctx.beginPath(); ell(ctx, 0, 0, r * 1.15, r * 0.7); ctx.fill();
+  shade(r, e.face);
+  ctx.lineWidth = 2.5; ctx.strokeStyle = dark; ctx.stroke();
+  for (let i = 0; i < 4; i++) {                            // 一排发光的孢子囊
+    const x = -r * 0.6 + i * r * 0.35, pulse = 0.5 + 0.5 * Math.sin(e.t * 4 + i);
+    ctx.fillStyle = dark; circ(ctx, x, 0, r * 0.17); ctx.fill();
+    ctx.globalAlpha = 0.4 + 0.5 * pulse; ctx.fillStyle = '#9be37f'; circ(ctx, x, 0, r * 0.1); ctx.fill(); ctx.globalAlpha = 1;
+  }
+  eyesLocal(r * 0.95, r * 0.22, r * 0.12, '#c6ff4a');
+}
+
+function drawHazards() {
+  for (const h of W.hazards || []) {
+    const k = 1 - h.t / h.max;
+    ctx.globalAlpha = 0.12 + 0.22 * k; ctx.fillStyle = '#ff3d2e'; circ(ctx, h.x, h.y, h.r); ctx.fill();
+    ctx.globalAlpha = 0.85; ctx.strokeStyle = '#ff6a3d'; ctx.lineWidth = 3; circ(ctx, h.x, h.y, h.r); ctx.stroke();
+    ctx.globalAlpha = 0.5; ctx.fillStyle = '#ff8a3d'; circ(ctx, h.x, h.y, h.r * k); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
 }
 
 function drawBomber(e, r, col, dark) {
@@ -933,8 +985,8 @@ function drawTexts() {
 function drawOffscreen() {
   const Z = G.ZOOM, VW = G.VW, VH = G.VH;
   const list = [];
-  for (const e of W.enemies) if (e.d.bar && !e.dead) list.push({ x: e.x, y: e.y, c: e.type === 'queen' ? '#ff6bd6' : '#ffd740' });
-  for (const m of W.markers) if (m.type === 'elite' || m.type === 'queen') list.push({ x: m.x, y: m.y, c: '#ffd740' });
+  for (const e of W.enemies) if (e.d.bar && !e.dead) list.push({ x: e.x, y: e.y, c: e.d.boss ? '#ff6bd6' : '#ffd740' });
+  for (const m of W.markers) if (ENEMIES[m.type].bar) list.push({ x: m.x, y: m.y, c: '#ffd740' });
   if (!list.length) return;
   const bars = Math.min(2, W.enemies.filter(e => e.d.bar && !e.dead).length);
   const top = (G.hudBottom || 0) + 26 + bars * 30, mg = 20, bottom = VH - mg - G.safeBottom;
@@ -1022,8 +1074,8 @@ function drawHUD() {
   for (const e of W.enemies) {
     if (!e.d.bar || e.dead) continue;
     const w = Math.min(520, VW - 40), bx = VW / 2 - w / 2, by = G.hudBottom + 18 + i * 30;
-    textStroke(e.d.name, bx, by - 9, 12, e.type === 'queen' ? '#ffb3f3' : '#ffe9a3', 'left', 700, 3);
-    hudBar(bx, by, w, 10, e.hp / e.maxHp, e.type === 'queen' ? '#e040fb' : '#ffd740', '#2a1838');
+    textStroke(e.d.name, bx, by - 9, 12, e.d.boss ? '#ffb3f3' : '#ffe9a3', 'left', 700, 3);
+    hudBar(bx, by, w, 10, e.hp / e.maxHp, e.d.boss ? '#e040fb' : '#ffd740', '#2a1838');
     if (++i >= 2) break;
   }
   // 中央横幅

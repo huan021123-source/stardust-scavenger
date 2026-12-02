@@ -4,13 +4,13 @@
  * ========================================================= */
 import {
   ARENA, MAX_WAVE, MAX_ENEMIES, DIFFICULTIES, BASE_STATS, STAT_DEFS, CHARACTERS, WEAPONS, WEAPON_PRICE_MUL,
-  ITEMS, ENEMIES, SPAWN_TABLE, TIER_COLORS, waveDuration, isBossWave, eliteCount, spawnRate, enemyHpMul, enemyDmgMul,
+  ITEMS, ENEMIES, SPAWN_TABLE, TIER_COLORS, waveDuration, isBossWave, bossFor, eliteCount, spawnRate, enemyHpMul, enemyDmgMul,
   priceMul, dropRate, xpForLevel, setArenaForScreen, setStatus, enemySpdMul,
 } from './data.js';
 import { G } from './state.js';
 import { Sfx } from './audio.js';
 import { vibrate } from './platform.js';
-import { TAU, rand, clamp, pick, tierVal, d2, weightedPick, lerpAngle, segDist2 } from './util.js';
+import { TAU, rand, clamp, pick, tierVal, d2, weightedPick, lerpAngle, angDiff, segDist2 } from './util.js';
 
 let run = null;   // 一局游戏的持久数据
 let W = null;     // 当前这一波的战场
@@ -40,6 +40,7 @@ export function restoreRun(s) {
     wave: s.wave, endless: !!s.endless, stardust: s.stardust, totalDust: s.totalDust, xp: s.xp, level: s.level,
     pendingLevels: s.pendingLevels, items: { ...s.items }, bonus: { ...s.bonus }, kills: s.kills, time: s.time,
     shop: s.shop || [], rerolls: s.rerolls || 0, lastHarvest: s.lastHarvest || 0, lastInterest: s.lastInterest || 0,
+    countedKills: s.countedKills || 0,
   });
   run.weapons = s.weapons.map(([id, tier]) => makeWeapon(id, tier));
   recomputeStats();
@@ -165,13 +166,13 @@ export function startWave() {
       face: 1, moving: false, walkT: 0, shield: run.special.shield || 0, shieldT: 0,
       dead: false, lastSteal: -1, hurtT: 0,
     },
-    enemies: [], newEnemies: [], bullets: [], ebullets: [], pickups: [], markers: [],
+    enemies: [], newEnemies: [], bullets: [], ebullets: [], pickups: [], markers: [], hazards: [],
     particles: [], texts: [], rings: [], beams: [], turrets: [], mines: [], boomQ: [],
     waveKills: 0, mineT: 1.5, droneAng: 0, dronePos: [], shake: 0, lastVib: -9,
     ending: false, endT: 0, eliteDone: false, bossDone: false, bossDead: false, winT: 0, deathT: 0,
     banner: {
       text: run.wave === MAX_WAVE ? '最终波' : (run.endless ? `无尽 · 第 ${run.wave} 波` : `第 ${run.wave} 波`),
-      sub: isBossWave(run.wave) ? '击败星屑虫后！' : (eliteCount(run.wave) ? '精英来袭！' : ''),
+      sub: isBossWave(run.wave) ? `击败${ENEMIES[bossFor(run.wave)].name}！` : (eliteCount(run.wave) ? '精英来袭！' : ''),
       t: 2.2,
     },
   });
@@ -187,7 +188,7 @@ function beginWaveEnd() {
   W.ending = true; W.endT = 1.3; W.timer = 0;
   for (const e of W.enemies) if (!e.dead) { e.dead = true; burst(e.x, e.y, e.d.color, 6, 120); }
   W.enemies.length = 0; W.newEnemies.length = 0; W.markers.length = 0;
-  W.ebullets.length = 0; W.bullets.length = 0;
+  W.ebullets.length = 0; W.bullets.length = 0; W.hazards.length = 0;
   W.banner = { text: `第 ${run.wave} 波 完成！`, sub: '', t: 1.4 };
   Sfx.play('waveEnd', 0);
 }
@@ -257,6 +258,7 @@ export function update(dt) {
   updateBullets(dt);
   updateEnemies(dt);
   updateEBullets(dt);
+  updateHazards(dt);
   processBooms();
   if (W.newEnemies.length) { for (const e of W.newEnemies) W.enemies.push(e); W.newEnemies.length = 0; }
   W.enemies = W.enemies.filter(e => !e.dead);
@@ -273,6 +275,12 @@ export function update(dt) {
     } else return;
   }
   if (!W.ending && W.timer <= 0) beginWaveEnd();
+  // 无尽模式的 Boss 波最多 150 秒：没打死就撤退，避免卡关
+  if (!W.ending && run.endless && isBossWave(run.wave) && W.time > 150) {
+    const b = W.enemies.find(e => e.d.boss);
+    beginWaveEnd();
+    if (b) W.banner = { text: `${b.d.name} 撤退了`, sub: '', t: 1.6 };
+  }
   if (W.ending) { W.endT -= dt; if (W.endT <= 0) finishWave(); }
 }
 
@@ -418,7 +426,7 @@ function updateSpawns(dt) {
   const w = run.wave, p = W.player;
   if (isBossWave(w) && !W.bossDone && W.time > 1.2) {
     W.bossDone = true;
-    addMarker(ARENA.w / 2, p.y > ARENA.h / 2 ? 220 : ARENA.h - 220, 'queen', 2.0);
+    addMarker(ARENA.w / 2, p.y > ARENA.h / 2 ? 220 : ARENA.h - 220, bossFor(w), 2.0);
     Sfx.play('boss', 0);
   }
   const elites = eliteCount(w);
@@ -455,7 +463,9 @@ function updateMarkers(dt) {
 
 function spawnEnemy(type, x, y, opt = {}) {
   const d = ENEMIES[type], w = run.wave;
-  const hp = Math.max(1, Math.round((d.hp + d.hpPer * (w - 1)) * enemyHpMul(w) * run.diff.hp * (opt.hpMul || 1)));
+  // Boss 在无尽模式里生命成长放缓（按第 20 波计算，每多 10 波 +30%），避免打不死卡住
+  const hpMul = d.boss ? enemyHpMul(Math.min(w, MAX_WAVE)) * (1 + 0.3 * Math.max(0, w - MAX_WAVE) / 10) : enemyHpMul(w);
+  const hp = Math.max(1, Math.round((d.hp + d.hpPer * (w - 1)) * hpMul * run.diff.hp * (opt.hpMul || 1)));
   const e = {
     type, d, x, y, r: d.r, hp, maxHp: hp,
     dmg: Math.max(1, Math.round((d.dmg + d.dmgPer * (w - 1)) * enemyDmgMul(w) * run.diff.dmg)),
@@ -473,7 +483,9 @@ function spawnEnemy(type, x, y, opt = {}) {
 /* ---------------- 敌人 ---------------- */
 function fireEnemyBullet(x, y, ang, spd, dmg, r = 7, color = '#ff4fa3') {
   if (W.ebullets.length > 500) return;
-  W.ebullets.push({ x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, dmg, r, life: 7, color });
+  const b = { x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, dmg, r, life: 7, color };
+  W.ebullets.push(b);
+  return b;
 }
 function radial(e, n, spd, dmg, off = 0, color) {
   for (let i = 0; i < n; i++) fireEnemyBullet(e.x, e.y, off + i * TAU / n, spd, dmg, 8, color);
@@ -495,6 +507,48 @@ function updateEnemies(dt) {
     e.face = Math.atan2(uy, ux);
     let vx = 0, vy = 0;
     switch (e.d.ai) {
+      case 'warden': {   // 熔岩巨甲：缓慢逼近，在玩家脚下砸地（红圈预警），并放环形弹幕
+        const ph = e.hp / e.maxHp > 0.5 ? 1 : 2;
+        if (ph > e.phase) { e.phase = ph; W.banner = { text: '熔岩巨甲进入暴怒！', sub: '', t: 1.8 }; W.shake = 10; Sfx.play('boss', 0); }
+        const sp = spd * (ph === 2 ? 1.3 : 1);
+        vx = ux * sp; vy = uy * sp;
+        e.cd -= dt;
+        if (e.cd <= 0) {
+          e.cd = ph === 2 ? 2.3 : 3.3;
+          const n = ph === 2 ? 3 : 1;
+          for (let k = 0; k < n; k++) {
+            const ox = k ? rand(-150, 150) : 0, oy = k ? rand(-150, 150) : 0;
+            W.hazards.push({ x: clamp(p.x + ox, 30, ARENA.w - 30), y: clamp(p.y + oy, 30, ARENA.h - 30), r: 105, t: 1.1, max: 1.1, dmg: e.dmg });
+          }
+          Sfx.play('eshoot', 0);
+        }
+        e.cd2 -= dt;
+        if (e.cd2 <= 0) { e.cd2 = ph === 2 ? 2.2 : 3.0; radial(e, ph === 2 ? 16 : 12, 170, Math.max(1, Math.ceil(e.dmg * 0.6)), rand(0, TAU), '#ff8a3d'); }
+        break;
+      }
+      case 'carrier': {  // 虫群母舰：保持距离，发射追踪孢子，并不断召唤小虫
+        const ph = e.hp / e.maxHp > 0.5 ? 1 : 2;
+        if (ph > e.phase) { e.phase = ph; W.banner = { text: '虫群母舰释放全部孢子！', sub: '', t: 1.8 }; W.shake = 10; Sfx.play('boss', 0); }
+        if (d > 380) { vx = ux * spd; vy = uy * spd; }
+        else if (d < 260) { vx = -ux * spd; vy = -uy * spd; }
+        else { vx = -uy * spd * 0.7 * e.dirSign; vy = ux * spd * 0.7 * e.dirSign; }
+        e.cd -= dt;
+        if (e.cd <= 0) {
+          e.cd = ph === 2 ? 1.2 : 1.8;
+          const a = Math.atan2(uy, ux), bdmg = Math.max(1, Math.ceil(e.dmg * 0.6));
+          for (let k = -1; k <= 1; k++) {
+            const b = fireEnemyBullet(e.x, e.y, a + k * 0.4, 150, bdmg, 9, '#9be37f');
+            if (b) { b.homing = 1.5; b.life = 5; }
+          }
+          Sfx.play('eshoot');
+        }
+        e.cd2 -= dt;
+        if (e.cd2 <= 0) {
+          e.cd2 = ph === 2 ? 4 : 5.5;
+          for (let k = 0; k < 2 + ph * 2; k++) spawnEnemy(Math.random() < 0.5 ? 'darter' : 'mini', e.x + rand(-70, 70), e.y + rand(-70, 70), { dropChance: 0.4 });
+        }
+        break;
+      }
       case 'bomber': {   // 自爆虫：靠近后停下引信闪烁，然后范围爆炸
         if (e.state === 'move') {
           vx = ux * spd; vy = uy * spd;
@@ -695,9 +749,32 @@ export function separate() {
   }
 }
 
+/* 地面砸击：预警结束时玩家还在圈里就受伤 */
+function updateHazards(dt) {
+  if (!W.hazards.length) return;
+  const p = W.player;
+  for (const h of W.hazards) {
+    h.t -= dt;
+    if (h.t > 0) continue;
+    h.done = true;
+    const lim = h.r + p.r * 0.5;
+    if (!p.dead && d2(h.x, h.y, p.x, p.y) < lim * lim) hurtPlayer(h.dmg, null);
+    W.rings.push({ x: h.x, y: h.y, r: 20, maxR: h.r, life: 0.35, max: 0.35, color: '#ff7a3d', width: 8 });
+    burst(h.x, h.y, '#ff8a3d', 18, 260);
+    W.shake = Math.max(W.shake, 6);
+    Sfx.play('slam', 0.05);
+  }
+  W.hazards = W.hazards.filter(h => !h.done);
+}
+
 function updateEBullets(dt) {
   const p = W.player;
   for (const b of W.ebullets) {
+    if (b.homing && !p.dead) {   // 追踪孢子：每秒最多转 homing 弧度
+      const a = Math.atan2(b.vy, b.vx), sp = Math.hypot(b.vx, b.vy);
+      const na = a + clamp(angDiff(a, Math.atan2(p.y - b.y, p.x - b.x)), -b.homing * dt, b.homing * dt);
+      b.vx = Math.cos(na) * sp; b.vy = Math.sin(na) * sp;
+    }
     b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
     if (b.life <= 0 || b.x < -40 || b.y < -40 || b.x > ARENA.w + 40 || b.y > ARENA.h + 40) { b.dead = true; continue; }
     if (!p.dead) {
@@ -748,13 +825,13 @@ function killEnemy(e) {
   if (e.d.split) for (let k = 0; k < e.d.split; k++) spawnEnemy('mini', e.x + rand(-14, 14), e.y + rand(-14, 14));
   if (run.special.boom && Math.random() < 0.15 * run.special.boom) W.boomQ.push({ x: e.x, y: e.y });
   if (e.type === 'elite') { W.shake = 10; burst(e.x, e.y, '#fff3c4', 30, 320); }
-  if (e.type === 'queen') {
+  if (e.d.boss) {
     W.bossDead = true; W.winT = 3.2; W.shake = 18;
     for (const o of W.enemies) if (!o.dead) { o.dead = true; burst(o.x, o.y, o.d.color, 6, 150); }
-    W.newEnemies.length = 0; W.markers.length = 0; W.ebullets.length = 0;
+    W.newEnemies.length = 0; W.markers.length = 0; W.ebullets.length = 0; W.hazards.length = 0;
     for (let i = 0; i < 5; i++) burst(e.x + rand(-40, 40), e.y + rand(-40, 40), pick(['#e040fb', '#ffd740', '#ffffff', '#56f0d2']), 30, 420);
     W.rings.push({ x: e.x, y: e.y, r: 20, maxR: 420, life: 1.0, max: 1.0, color: '#e040fb', width: 10 });
-    W.banner = { text: '星屑虫后 已被击败！', sub: run.endless ? '无尽之路还在继续……' : '', t: 3 };
+    W.banner = { text: `${e.d.name} 已被击败！`, sub: run.endless ? '无尽之路还在继续……' : '', t: 3 };
     if (run.endless) W.winT = 2.2;
     Sfx.play('waveEnd', 0);
   }
@@ -1173,7 +1250,7 @@ function updateEffects(dt) {
 export function makeDemoWorld() {
   setArenaForScreen(G.VW, G.VH);
   setW({
-    demo: true, time: 0, enemies: [], newEnemies: [], bullets: [], ebullets: [], pickups: [], markers: [],
+    demo: true, time: 0, enemies: [], newEnemies: [], bullets: [], ebullets: [], pickups: [], markers: [], hazards: [],
     particles: [], texts: [], rings: [], beams: [], turrets: [], mines: [], dronePos: [], shake: 0,
     player: { x: ARENA.w / 2, y: ARENA.h / 2, r: 17, dead: true }, tx: ARENA.w / 2, ty: ARENA.h / 2,
   });

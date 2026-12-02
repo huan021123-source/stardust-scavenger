@@ -31,10 +31,45 @@ export const Records = {
     r.runs = (r.runs || 0) + 1;
     r.best[run.char.id] = Math.max(r.best[run.char.id] || 0, run.wave);
     if (win) r.wins[run.char.id] = (r.wins[run.char.id] || 0) + 1;
+    if (win && run.diffKey !== 'easy') r.winsHard = (r.winsHard || 0) + 1;
     this.write(r);
   },
   setPref(charId, diff) { const r = this.load(); r.lastChar = charId; r.lastDiff = diff; this.write(r); },
+
+  /* 累计成就进度，返回本次新解锁的角色 id 列表 */
+  progress() {
+    const run = G.run, r = this.load();
+    if (run) {
+      r.kills = (r.kills || 0) + (run.kills - (run.countedKills || 0));
+      run.countedKills = run.kills;
+      r.maxDust = Math.max(r.maxDust || 0, run.totalDust);
+      r.maxWeapons = Math.max(r.maxWeapons || 0, run.weapons.length);
+    }
+    r.unlocked = r.unlocked || {};
+    const fresh = [];
+    for (const id in UNLOCKS) if (!r.unlocked[id] && UNLOCKS[id].test(r)) { r.unlocked[id] = true; fresh.push(id); }
+    this.write(r);
+    return fresh;
+  },
+  isUnlocked(id, r = this.load()) { return !UNLOCKS[id] || !!(r.unlocked && r.unlocked[id]); },
 };
+
+/* ---------------- 角色解锁条件（没列出的角色一开始就能用） ---------------- */
+const bestAny = r => Math.max(0, ...Object.values(r.best || {}));
+const winsAll = r => Object.values(r.wins || {}).reduce((a, b) => a + b, 0);
+export const UNLOCKS = {
+  furnace: { desc: '任意角色到达第 10 波', test: r => bestAny(r) >= 10 },
+  cyclops: { desc: '累计击杀 1500 只敌人', test: r => (r.kills || 0) >= 1500 },
+  dice:    { desc: '单局累计获得 1500 星屑', test: r => (r.maxDust || 0) >= 1500 },
+  twin:    { desc: '一局中同时持有 6 把武器', test: r => (r.maxWeapons || 0) >= 6 },
+  bastion: { desc: '通关一次（任意难度）', test: r => winsAll(r) >= 1 },
+  shade:   { desc: '在标准或噩梦难度通关', test: r => (r.winsHard || 0) >= 1 },
+};
+function announceUnlocks(ids) {
+  if (!ids.length) return;
+  toast('解锁新角色：' + ids.map(id => `「${CHARACTERS.find(c => c.id === id).name}」`).join(''), 3600);
+  Sfx.play('crate', 0);
+}
 
 /* ---------------- 中途存档 ----------------
  * 每次进入升级 / 商店界面，以及在商店里买卖之后自动保存。
@@ -50,6 +85,7 @@ export const SaveGame = {
       stardust: run.stardust, totalDust: run.totalDust, xp: run.xp, level: run.level, pendingLevels: run.pendingLevels,
       weapons: run.weapons.map(w => [w.id, w.tier]), items: run.items, bonus: run.bonus,
       kills: run.kills, time: run.time, shop: run.shop, rerolls: run.rerolls, lastHarvest: run.lastHarvest, lastInterest: run.lastInterest,
+      countedKills: run.countedKills || 0,
     }));
   },
   load() {
@@ -412,15 +448,18 @@ function drawChar() {
   const n = CHARACTERS.length, cols = l.wide ? n : 6, gap = l.wide ? 8 : 6;
   const cw = (l.LW - gap * (cols - 1)) / cols, chh = Math.min(l.wide ? 120 : 86, cw * 1.7);
   const nameSize = Math.min(14, cw / 3.4), titleSize = Math.min(11, cw / 4.6);
+  const rec = Records.load();
   CHARACTERS.forEach((ch, i) => {
     const cx = l.x0 + (i % cols) * (cw + gap), cy = y + Math.floor(i / cols) * (chh + gap);
-    const sel = ch.id === UI.selChar;
+    const sel = ch.id === UI.selChar, locked = !Records.isUnlocked(ch.id, rec);
     panel(cx, cy, cw, chh, { fill: C.panel2, stroke: sel ? C.accent : C.line, lw: sel ? 2.5 : 1.5, r: 12 });
     const s = Math.min(cw / 46, (chh - 38) / 52);
     g.save(); g.translate(cx + cw / 2, cy + 6 + 31 * s); g.scale(s, s);
-    drawRobot(g, ch, { face: 1, t: sel ? UI.t : 0, moving: sel, walkT: UI.t * 9 });
+    if (locked) g.globalAlpha = 0.22;
+    drawRobot(g, ch, { face: 1, t: sel && !locked ? UI.t : 0, moving: sel && !locked, walkT: UI.t * 9 });
     g.restore();
-    text(ch.name, cx + cw / 2, cy + chh - 24, nameSize, C.text, 'center', 800);
+    if (locked) icon('ui:lock', cx + cw / 2, cy + 6 + 26 * s, Math.min(26, cw * 0.45));
+    text(ch.name, cx + cw / 2, cy + chh - 24, nameSize, locked ? C.muted : C.text, 'center', 800);
     text(ch.title, cx + cw / 2, cy + chh - 10, titleSize, sel ? C.accent : C.muted, 'center', 400);
     region('char' + i, cx, cy, cw, chh, () => { UI.selChar = ch.id; Sfx.play('click', 0); });
   });
@@ -428,8 +467,10 @@ function drawChar() {
 
   // 角色详情
   const ch = CHARACTERS.find(c => c.id === UI.selChar) || CHARACTERS[0];
+  const chLocked = !Records.isUnlocked(ch.id, rec);
   const tx = l.x0 + 108, tw = l.LW - 120;
-  const tokens = Object.entries(ch.stats).map(([k, v]) => [fmtStat(k, v), v > 0 ? C.pos : C.neg]);
+  const tokens = chLocked ? [[`解锁条件：${UNLOCKS[ch.id].desc}`, C.gold]] : [];
+  Object.entries(ch.stats).forEach(([k, v]) => tokens.push([fmtStat(k, v), v > 0 ? C.pos : C.neg]));
   ch.notes.forEach(nt => tokens.push([nt, C.spec]));
   const flowH = flowTokens(tokens, tx, 0, tw, 13, 19, true);
   const startW = ch.weapons || [ch.weapon];
@@ -439,8 +480,10 @@ function drawChar() {
   const dh = Math.max(130, 46 + flowH + wlines.length * 18 + 22);
   panel(l.x0, y, l.LW, dh, { fill: C.panel2, stroke: C.line, r: 12 });
   g.save(); g.translate(l.x0 + 54, y + dh / 2 + 12); g.scale(2.1, 2.1);
-  drawRobot(g, ch, { face: 1, t: UI.t, moving: true, walkT: UI.t * 9 });
+  if (chLocked) g.globalAlpha = 0.25;
+  drawRobot(g, ch, { face: 1, t: UI.t, moving: !chLocked, walkT: UI.t * 9 });
   g.restore();
+  if (chLocked) icon('ui:lock', l.x0 + 54, y + dh / 2, 40);
   let ty = y + 22;
   text(ch.name, tx, ty, 20, C.text, 'left', 900);
   text(ch.title, tx + measure(ch.name, 20, 900) + 8, ty + 1, 13, C.accent, 'left', 700);
@@ -449,7 +492,6 @@ function drawChar() {
   ty += flowH + 2;
   icon('w:' + startW[0], tx + 11, ty + 9, 24);
   wlines.forEach(s => { text(s, tx + 28, ty + 8, 13, C.text, 'left', 400); ty += 18; });
-  const rec = Records.load();
   const best = rec.best && rec.best[ch.id] ? `最佳纪录：第 ${rec.best[ch.id]} 波` : '尚未挑战';
   const wins = rec.wins && rec.wins[ch.id] ? ` · 通关 ${rec.wins[ch.id]} 次` : '';
   const endl = rec.endless && rec.endless[ch.id] ? ` · 无尽 ${rec.endless[ch.id]} 波` : '';
@@ -465,7 +507,8 @@ function drawChar() {
 
   const by = Math.max(y + 70, l.bottom - 50);
   button('c-back', l.x0, by, 96, 46, '返回', {}, () => toMenu());
-  button('c-go', l.x0 + 106, by, l.LW - 106, 46, '出发', { kind: 'primary', size: 17 }, startGame);
+  if (chLocked) button('c-go', l.x0 + 106, by, l.LW - 106, 46, '尚未解锁', { size: 16, dim: true, icon: 'ui:lock' }, () => { Sfx.play('error', 0); toast(`解锁条件：${UNLOCKS[ch.id].desc}`); });
+  else button('c-go', l.x0 + 106, by, l.LW - 106, 46, '出发', { kind: 'primary', size: 17 }, () => startGame());
 }
 
 const HELP = [
@@ -473,7 +516,8 @@ const HELP = [
   ['攻击', '全自动，每把武器各自瞄准射程内最近的敌人'],
   ['波次', '撑到倒计时结束即过关，共 20 波；第 5 / 10 / 15 / 18 波有精英，第 20 波要击败星屑虫后'],
   ['新敌人', '自爆虫靠近会闪烁后爆炸；狙击虫亮红色激光时快躲开；钻地虫在地下打不到，会从脚边钻出'],
-  ['无尽', '通关后可以带着当前构筑继续挑战无尽模式，每 5 波出精英，每 10 波虫后再临'],
+  ['无尽', '通关后可以带着当前构筑继续挑战无尽模式，每 5 波出精英，每 10 波轮流出现三个 Boss'],
+  ['解锁', '部分角色需要达成条件才能使用，选角页点开可以看到解锁条件'],
   ['星屑', '敌人掉落，既是货币也是经验，靠近会自动吸取；波次结束时地上的星屑自动收回'],
   ['升级', '每波结束后结算，每升一级选一项属性强化'],
   ['商店', '买武器（最多 6 把）和道具；锁定的商品刷新时保留；点卡片看完整说明'],
@@ -904,10 +948,19 @@ export function initUI() {
   if (r.lastChar && CHARACTERS.some(c => c.id === r.lastChar)) UI.selChar = r.lastChar;
   if (r.lastDiff && DIFFICULTIES[r.lastDiff]) UI.selDiff = r.lastDiff;
   G.hooks.waveStart = () => { UI.screen = null; UI.modal = null; UI.toast = null; };
-  G.hooks.afterWave = () => { if (G.run.pendingLevels > 0) showLevelUp(); else showShop(); };
+  G.hooks.afterWave = () => {
+    const fresh = Records.progress();
+    if (G.run.pendingLevels > 0) showLevelUp(); else showShop();
+    announceUnlocks(fresh);
+  };
   G.hooks.pause = () => { UI.screen = 'pause'; UI.modal = null; };
   G.hooks.resume = () => { UI.screen = null; UI.modal = null; };
-  G.hooks.gameOver = win => { Records.save(win); SaveGame.clear(); UI.endWin = win; UI.screen = 'end'; UI.modal = null; };
+  G.hooks.gameOver = win => {
+    Records.save(win); SaveGame.clear();
+    UI.endWin = win; UI.screen = 'end'; UI.modal = null;
+    announceUnlocks(Records.progress());
+  };
+  if (!Records.isUnlocked(UI.selChar, r)) UI.selChar = 'rivet';
 }
 
 export function handleKey(code) {
