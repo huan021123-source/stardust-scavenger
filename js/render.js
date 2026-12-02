@@ -103,9 +103,11 @@ export function render() {
   drawPlayerLight();
   drawHazards();
   drawMarkers();
+  drawHealers();
   drawMines();
   drawPickups();
   drawTurrets();
+  drawVortices();
   W.enemies.sort((a, b) => a.y - b.y);
   for (const e of W.enemies) drawEnemy(e);
   if (!W.demo && run) { drawPlayer(); drawWeapons(); drawDrones(); }
@@ -254,6 +256,52 @@ function drawMines() {
   }
 }
 
+/* 回复塔：绿色范围圈 + 十字灯柱；玩家在圈内时圈变亮 */
+function drawHealers() {
+  if (!W.healers) return;
+  for (const h of W.healers) {
+    const R = 130, on = h.active;
+    ctx.globalAlpha = on ? 0.13 : 0.06; ctx.fillStyle = '#7CFFB2'; circ(ctx, h.x, h.y, R); ctx.fill();
+    ctx.globalAlpha = on ? 0.7 : 0.35; ctx.strokeStyle = '#7CFFB2'; ctx.lineWidth = 2;
+    ctx.setLineDash([10, 8]); ctx.lineDashOffset = -h.t * 20;
+    circ(ctx, h.x, h.y, R); ctx.stroke();
+    ctx.setLineDash([]);
+    if (h.pulse > 0) {
+      ctx.globalAlpha = h.pulse * 1.4; ctx.lineWidth = 4;
+      circ(ctx, h.x, h.y, 20 + (0.5 - h.pulse) * 200); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.save(); ctx.translate(h.x, h.y);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ell(ctx, 0, 12, 15, 6); ctx.fill();
+    ctx.fillStyle = '#334a42'; rr(ctx, -12, -2, 24, 14, 5); ctx.fill();
+    ctx.strokeStyle = '#7CFFB2'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#4c6e62'; rr(ctx, -5, -22, 10, 22, 3); ctx.fill();
+    const glow = 0.6 + Math.sin(h.t * 4) * 0.25;
+    ctx.globalAlpha = glow * 0.4; ctx.fillStyle = '#7CFFB2'; circ(ctx, 0, -26, 11); ctx.fill();
+    ctx.globalAlpha = 1; ctx.fillStyle = '#c8ffe0';
+    ctx.fillRect(-1.8, -32, 3.6, 12); ctx.fillRect(-6, -27.8, 12, 3.6);
+    ctx.restore();
+  }
+}
+
+/* 奇点黑洞：旋转的吸积环 + 黑色核心 */
+function drawVortices() {
+  if (!W.vortices) return;
+  for (const v of W.vortices) {
+    const f = Math.min(1, v.t / 0.3, (v.max - v.t) / 0.2 + 0.2);
+    ctx.globalAlpha = 0.14 * f; ctx.fillStyle = '#7c4dff'; circ(ctx, v.x, v.y, v.R); ctx.fill();
+    ctx.lineWidth = 2.5;
+    for (let i = 0; i < 3; i++) {
+      const a0 = W.time * 6 + i * TAU / 3, rr2 = v.R * (0.35 + 0.2 * i);
+      ctx.globalAlpha = 0.65 * f; ctx.strokeStyle = i === 1 ? '#e1bee7' : '#b388ff';
+      ctx.beginPath(); ctx.arc(v.x, v.y, rr2, a0, a0 + 2.2); ctx.stroke();
+    }
+    ctx.globalAlpha = f; ctx.fillStyle = '#0a0414'; circ(ctx, v.x, v.y, 12); ctx.fill();
+    ctx.strokeStyle = '#e1bee7'; ctx.lineWidth = 2; circ(ctx, v.x, v.y, 13); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+}
+
 function drawTurrets() {
   for (const t of W.turrets) {
     ctx.save(); ctx.translate(t.x, t.y);
@@ -354,6 +402,12 @@ function drawEnemy(e) {
   }
   ctx.restore();
   if (e.slow > 0 && !fl) { ctx.globalAlpha = 0.28; ctx.fillStyle = '#84ffff'; circ(ctx, e.x, e.y, r * 1.05); ctx.fill(); ctx.globalAlpha = 1; }
+  if (e.burn > 0 && !fl) {                     // 灼烧：头顶跳动的小火苗
+    const fy = e.y - r * 0.9, fh = 6 + Math.sin(e.t * 20) * 2;
+    ctx.globalAlpha = 0.85; ctx.fillStyle = '#ff7a2a';
+    ctx.beginPath(); ctx.moveTo(e.x - 4, fy); ctx.quadraticCurveTo(e.x - 3, fy - fh, e.x, fy - fh - 3); ctx.quadraticCurveTo(e.x + 3, fy - fh, e.x + 4, fy); ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
   if (!d.bar && (e.type === 'brute' || e.type === 'hive') && e.hp < e.maxHp) {
     const w = e.r * 1.6;
     ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(e.x - w / 2, e.y - e.r - 12, w, 4);
@@ -768,6 +822,98 @@ export function drawRobot(g, ch, o) {
       g.fillStyle = ch.accent; rr(g, -15, 2, 30, 5, 2.5); g.fill();
       g.fillRect(8, 5, 5, 10);
       break;
+    case 'miner':                                   // 矿工头盔 + 头灯
+      g.fillStyle = ch.accent; g.beginPath(); g.moveTo(-17, -12); g.quadraticCurveTo(-16, -25, 0, -25); g.quadraticCurveTo(16, -25, 17, -12); g.closePath(); g.fill();
+      g.strokeStyle = '#1b1430'; g.lineWidth = 1.5; g.stroke();
+      g.fillStyle = '#5d4b2a'; rr(g, -19, -14, 38, 4, 2); g.fill();
+      g.globalAlpha = baseA * 0.35; g.fillStyle = '#fff8c4'; circ(g, face * 5, -19, 7); g.fill(); g.globalAlpha = baseA;
+      g.fillStyle = '#fff8c4'; circ(g, face * 5, -19, 3); g.fill();
+      break;
+    case 'hawk':                                    // 瞄准镜单片 + 翼形耳
+      g.fillStyle = '#2c3e5c';
+      g.beginPath(); g.moveTo(-17, -10); g.lineTo(-26, -20); g.lineTo(-17, -2); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(17, -10); g.lineTo(26, -20); g.lineTo(17, -2); g.closePath(); g.fill();
+      g.strokeStyle = ch.accent; g.lineWidth = 1.2;
+      g.beginPath(); g.moveTo(ex - 8, -4.5); g.lineTo(ex + 8, -4.5); g.moveTo(ex, -12); g.lineTo(ex, 3); g.stroke();
+      break;
+    case 'brawler':                                 // 拳套 + 头带
+      g.fillStyle = ch.accent; rr(g, -17, -15, 34, 4, 2); g.fill();
+      g.fillRect(-face * 17 - 2, -14, 4, 8);
+      g.fillStyle = '#d32f2f'; circ(g, -21, 5, 6); g.fill(); circ(g, 21, 5, 6); g.fill();
+      g.strokeStyle = '#1b1430'; g.lineWidth = 1.5; circ(g, -21, 5, 6); g.stroke(); circ(g, 21, 5, 6); g.stroke();
+      break;
+    case 'mechanic':                                // 护目镜 + 胸口扳手标志
+      g.fillStyle = '#80deea'; g.globalAlpha = baseA * 0.8;
+      circ(g, -7, -17, 4); g.fill(); circ(g, 7, -17, 4); g.fill(); g.globalAlpha = baseA;
+      g.strokeStyle = '#3e2c1a'; g.lineWidth = 2; circ(g, -7, -17, 4); g.stroke(); circ(g, 7, -17, 4); g.stroke();
+      g.strokeStyle = ch.accent; g.lineWidth = 2.5;
+      g.beginPath(); g.moveTo(-4, 11); g.lineTo(4, 5); g.stroke();
+      circ(g, 5, 4.5, 2.5); g.stroke();
+      break;
+    case 'batwing': {                               // 蝠翼
+      const fl = Math.sin(t * 8) * 2;
+      g.fillStyle = '#3a1828';
+      for (const sd of [-1, 1]) {
+        g.beginPath(); g.moveTo(sd * 16, -10); g.lineTo(sd * 30, -18 + fl); g.lineTo(sd * 26, -8 + fl); g.lineTo(sd * 31, -2 + fl);
+        g.lineTo(sd * 24, 0); g.lineTo(sd * 16, 6); g.closePath(); g.fill();
+      }
+      g.fillStyle = ch.accent; g.beginPath(); g.moveTo(-4, 4); g.lineTo(0, 10); g.lineTo(4, 4); g.closePath(); g.fill();
+      break;
+    }
+    case 'gunner':                                  // 背后弹药筒 + 肩炮
+      g.fillStyle = '#4a5528'; rr(g, -face * 22 - 4, -14, 8, 22, 3); g.fill();
+      g.fillStyle = ch.accent;
+      for (let i = 0; i < 3; i++) { circ(g, -face * 22, -9 + i * 7, 2); g.fill(); }
+      g.fillStyle = '#3d4520'; rr(g, -6, 5, 12, 7, 2); g.fill();
+      break;
+    case 'quantum': {                               // 环绕的相位残影
+      g.strokeStyle = ch.accent; g.lineWidth = 1.5;
+      g.globalAlpha = baseA * 0.6;
+      g.beginPath(); ell(g, 0, -2, 24, 8, t * 1.5); g.stroke();
+      g.beginPath(); ell(g, 0, -2, 24, 8, -t * 1.5 + 1); g.stroke();
+      g.globalAlpha = baseA;
+      g.fillStyle = '#ffffff'; circ(g, Math.cos(t * 3) * 24, -2 + Math.sin(t * 3) * 6, 2); g.fill();
+      break;
+    }
+    case 'thorn':                                   // 身上的尖刺
+      g.fillStyle = ch.accent;
+      for (const [x, y, a] of [[-17, -8, Math.PI], [17, -8, 0], [-17, 6, Math.PI], [17, 6, 0], [-8, -16, -Math.PI / 2], [8, -16, -Math.PI / 2]]) {
+        g.beginPath();
+        g.moveTo(x + Math.cos(a + 1.57) * 3, y + Math.sin(a + 1.57) * 3);
+        g.lineTo(x + Math.cos(a) * 7, y + Math.sin(a) * 7);
+        g.lineTo(x + Math.cos(a - 1.57) * 3, y + Math.sin(a - 1.57) * 3);
+        g.closePath(); g.fill();
+      }
+      break;
+    case 'broker':                                  // 礼帽 + 领结
+      g.fillStyle = '#211d2c'; rr(g, -18, -18, 36, 4, 2); g.fill(); rr(g, -11, -32, 22, 15, 3); g.fill();
+      g.fillStyle = ch.accent; g.fillRect(-11, -21, 22, 3);
+      g.beginPath(); g.moveTo(0, 7); g.lineTo(-6, 4); g.lineTo(-6, 10); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(0, 7); g.lineTo(6, 4); g.lineTo(6, 10); g.closePath(); g.fill();
+      break;
+    case 'desperado':                               // 裂纹 + 绷带
+      g.strokeStyle = '#1b1430'; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(10, -16); g.lineTo(6, -9); g.lineTo(11, -4); g.lineTo(7, 3); g.stroke();
+      g.fillStyle = '#e8dcc0'; g.save(); g.rotate(-0.5); rr(g, -16, 0, 22, 4.5, 1.5); g.fill(); g.restore();
+      g.fillStyle = ch.accent; g.globalAlpha = baseA * (0.5 + Math.sin(t * 5) * 0.3); circ(g, -10, 8, 2.5); g.fill(); g.globalAlpha = baseA;
+      break;
+    case 'hivebot':                                 // 蜂巢纹 + 条纹
+      g.fillStyle = ch.accent; g.globalAlpha = baseA * 0.55;
+      g.fillRect(-17, 5, 34, 2.5); g.fillRect(-17, 9.5, 34, 2.5); g.globalAlpha = baseA;
+      g.strokeStyle = ch.accent; g.lineWidth = 1.2;
+      for (const [hx, hy] of [[-20, -18], [-13, -22], [-6, -18]]) {
+        g.beginPath();
+        for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; g.lineTo(hx + Math.cos(a) * 3.5, hy + Math.sin(a) * 3.5); }
+        g.closePath(); g.stroke();
+      }
+      break;
+    case 'glass':                                   // 透明感高光 + 晶簇
+      g.fillStyle = 'rgba(255,255,255,0.35)';
+      g.beginPath(); g.moveTo(-15, -14); g.lineTo(-6, -14); g.lineTo(-15, 10); g.closePath(); g.fill();
+      g.fillStyle = ch.accent;
+      g.beginPath(); g.moveTo(-6, -15); g.lineTo(-3, -27); g.lineTo(0, -15); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(1, -15); g.lineTo(6, -23); g.lineTo(8, -15); g.closePath(); g.fill();
+      break;
   }
   g.restore();
 }
@@ -881,6 +1027,21 @@ function drawGunShape(id, rc, tc, col) {
       ctx.fillStyle = '#5d5476'; ctx.fillRect(10 + rc, -2.5, 12, 5);
       ctx.fillStyle = col; circ(ctx, 2 + rc, -8, 4); ctx.fill();
       break;
+    case 'laser':
+      ctx.fillStyle = '#5d5476'; rr(ctx, 9 + rc, -3.5, 16, 7, 3); ctx.fill();
+      ctx.fillStyle = col; ctx.fillRect(12 + rc, -1, 14, 2);
+      circ(ctx, 26 + rc, 0, 2.5); ctx.fill();
+      break;
+    case 'flamer':
+      ctx.fillStyle = '#c0392b'; rr(ctx, -4 + rc, -12, 9, 9, 3); ctx.fill();
+      ctx.fillStyle = '#5d5476'; ctx.fillRect(10 + rc, -3, 12, 6);
+      ctx.fillStyle = '#ff8a3d'; ctx.beginPath(); ctx.moveTo(22 + rc, -4); ctx.lineTo(27 + rc, -5.5); ctx.lineTo(27 + rc, 5.5); ctx.lineTo(22 + rc, 4); ctx.closePath(); ctx.fill();
+      break;
+    case 'singularity':
+      ctx.fillStyle = '#5d5476'; rr(ctx, 8 + rc, -5, 14, 10, 3); ctx.fill();
+      ctx.strokeStyle = col; ctx.lineWidth = 2; circ(ctx, 26 + rc, 0, 5); ctx.stroke();
+      ctx.fillStyle = '#0a0414'; circ(ctx, 26 + rc, 0, 3); ctx.fill();
+      break;
   }
 }
 
@@ -893,6 +1054,15 @@ function drawBullets() {
       ctx.strokeStyle = b.color; ctx.lineWidth = 3; circ(ctx, 0, 0, b.r); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(-b.r, 0); ctx.lineTo(b.r, 0); ctx.stroke();
       ctx.restore();
+    } else if (b.kind === 'flame') {          // 火焰：越飞越大、越淡
+      const f = Math.min(1, b.dist / b.maxDist);
+      ctx.globalAlpha = 0.55 * (1 - f) + 0.1;
+      ctx.fillStyle = f < 0.35 ? '#ffd54f' : '#ff7a2a'; circ(ctx, b.x, b.y, b.r * (0.8 + f * 1.6)); ctx.fill();
+      ctx.globalAlpha = 1;
+    } else if (b.kind === 'sing') {
+      ctx.globalAlpha = 0.35; ctx.fillStyle = '#b388ff'; circ(ctx, b.x, b.y, b.r * 1.8); ctx.fill();
+      ctx.globalAlpha = 1; ctx.fillStyle = '#0a0414'; circ(ctx, b.x, b.y, b.r * 0.8); ctx.fill();
+      ctx.strokeStyle = '#e1bee7'; ctx.lineWidth = 2; circ(ctx, b.x, b.y, b.r); ctx.stroke();
     } else if (b.kind === 'rocket') {
       ctx.fillStyle = '#ff7043'; circ(ctx, b.x, b.y, b.r); ctx.fill();
       ctx.fillStyle = '#fff3c4'; circ(ctx, b.x, b.y, b.r * 0.5); ctx.fill();

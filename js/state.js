@@ -15,5 +15,6 @@ export const G = {
   cam: { x: 0, y: 0 },
   keys: Object.create(null),
   joy: { active: false, id: null, ox: 0, oy: 0, dx: 0, dy: 0 },
+  locked: new Set(),  // 尚未解锁的武器 / 道具（'w:id' / 'i:id'），不会出现在商店里
   hooks: {},        // 逻辑层通知界面层：waveStart / afterWave / pause / resume / gameOver / onHurt
 };

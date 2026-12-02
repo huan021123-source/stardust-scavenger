@@ -37,38 +37,89 @@ export const Records = {
   },
   setPref(charId, diff) { const r = this.load(); r.lastChar = charId; r.lastDiff = diff; this.write(r); },
 
-  /* 累计成就进度，返回本次新解锁的角色 id 列表 */
+  /* 累计成就进度，返回本次新解锁的内容 id 列表（角色 id / 'w:武器' / 'i:道具'） */
   progress() {
     const run = G.run, r = this.load();
     if (run) {
       r.kills = (r.kills || 0) + (run.kills - (run.countedKills || 0));
       run.countedKills = run.kills;
+      r.dust = (r.dust || 0) + (run.totalDust - (run.countedDust || 0));
+      run.countedDust = run.totalDust;
       r.maxDust = Math.max(r.maxDust || 0, run.totalDust);
       r.maxWeapons = Math.max(r.maxWeapons || 0, run.weapons.length);
+      if (run.stats) r.maxArmor = Math.max(r.maxArmor || 0, Math.round(run.stats.armor));
+      r.maxDrones = Math.max(r.maxDrones || 0, (run.special && run.special.drone) || 0);
+      if (run.diffKey === 'hard' && !run.endless) r.bestHard = Math.max(r.bestHard || 0, run.wave);
     }
     r.unlocked = r.unlocked || {};
     const fresh = [];
-    for (const id in UNLOCKS) if (!r.unlocked[id] && UNLOCKS[id].test(r)) { r.unlocked[id] = true; fresh.push(id); }
+    for (const u of UNLOCKS) if (!r.unlocked[u.id] && unlockDone(u, r)) { r.unlocked[u.id] = true; fresh.push(u.id); }
     this.write(r);
+    syncLocked(r);
     return fresh;
   },
-  isUnlocked(id, r = this.load()) { return !UNLOCKS[id] || !!(r.unlocked && r.unlocked[id]); },
+  isUnlocked(id, r = this.load()) { return !UNLOCK_BY_ID[id] || !!(r.unlocked && r.unlocked[id]); },
 };
 
-/* ---------------- 角色解锁条件（没列出的角色一开始就能用） ---------------- */
+/* ---------------- 解锁条件（没列出的角色 / 装备一开始就能用） ----------------
+ * id：角色 id，或 'w:武器 id' / 'i:道具 id'；prog 返回 [当前进度, 目标]
+ * 强力装备由"用某个角色通关"解锁，这样每个角色都有值得一玩的目标
+ */
 const bestAny = r => Math.max(0, ...Object.values(r.best || {}));
 const winsAll = r => Object.values(r.wins || {}).reduce((a, b) => a + b, 0);
-export const UNLOCKS = {
-  furnace: { desc: '任意角色到达第 10 波', test: r => bestAny(r) >= 10 },
-  cyclops: { desc: '累计击杀 1500 只敌人', test: r => (r.kills || 0) >= 1500 },
-  dice:    { desc: '单局累计获得 1500 星屑', test: r => (r.maxDust || 0) >= 1500 },
-  twin:    { desc: '一局中同时持有 6 把武器', test: r => (r.maxWeapons || 0) >= 6 },
-  bastion: { desc: '通关一次（任意难度）', test: r => winsAll(r) >= 1 },
-  shade:   { desc: '在标准或噩梦难度通关', test: r => (r.winsHard || 0) >= 1 },
-};
+const charName = id => CHARACTERS.find(c => c.id === id).name;
+const clearWith = id => ({ desc: `用「${charName(id)}」通关一次（任意难度）`, by: id, prog: r => [(r.wins && r.wins[id]) || 0, 1] });
+export const UNLOCKS = [
+  // 第一批角色
+  { id: 'furnace', desc: '任意角色到达第 10 波', prog: r => [bestAny(r), 10] },
+  { id: 'cyclops', desc: '累计击杀 1500 只敌人', prog: r => [r.kills || 0, 1500] },
+  { id: 'dice',    desc: '单局累计获得 1500 星屑', prog: r => [r.maxDust || 0, 1500] },
+  { id: 'twin',    desc: '一局中同时持有 6 把武器', prog: r => [r.maxWeapons || 0, 6] },
+  { id: 'bastion', desc: '通关一次（任意难度）', prog: r => [winsAll(r), 1] },
+  { id: 'shade',   desc: '在标准或噩梦难度通关', prog: r => [r.winsHard || 0, 1] },
+  // 第二批角色：通关解锁 / 成就解锁
+  { id: 'brawler',  ...clearWith('canister') },
+  { id: 'hawk',     ...clearWith('cyclops') },
+  { id: 'quantum',  ...clearWith('spark') },
+  { id: 'broker',   ...clearWith('magnet') },
+  { id: 'mechanic', ...clearWith('cog') },
+  { id: 'batwing',  ...clearWith('furnace') },
+  { id: 'miner',    desc: '累计获得 5000 星屑', prog: r => [r.dust || 0, 5000] },
+  { id: 'gunner',   desc: '累计击杀 5000 只敌人', prog: r => [r.kills || 0, 5000] },
+  { id: 'thorn',    desc: '一局中护甲达到 20', prog: r => [r.maxArmor || 0, 20] },
+  { id: 'hivebot',  desc: '一局中同时拥有 3 架无人机', prog: r => [r.maxDrones || 0, 3] },
+  { id: 'desperado', desc: '噩梦难度到达第 10 波', prog: r => [r.bestHard || 0, 10] },
+  { id: 'glass',    desc: '累计通关 5 次', prog: r => [winsAll(r), 5] },
+  // 强力装备
+  { id: 'w:laser',       ...clearWith('rivet') },
+  { id: 'i:aegis',       ...clearWith('canister') },
+  { id: 'i:overdrive',   ...clearWith('spark') },
+  { id: 'i:goldheart',   ...clearWith('magnet') },
+  { id: 'w:flamer',      ...clearWith('furnace') },
+  { id: 'i:chrono',      ...clearWith('medic') },
+  { id: 'w:singularity', ...clearWith('shade') },
+];
+const UNLOCK_BY_ID = Object.fromEntries(UNLOCKS.map(u => [u.id, u]));
+function unlockDone(u, r) { const [a, b] = u.prog(r); return a >= b; }
+/* 把还没解锁的装备同步给商店（core 里据此过滤） */
+function syncLocked(r) {
+  G.locked.clear();
+  for (const u of UNLOCKS) if (u.id.includes(':') && !(r.unlocked && r.unlocked[u.id])) G.locked.add(u.id);
+}
+function unlockName(id) {
+  if (id.startsWith('w:')) return WEAPONS[id.slice(2)].name;
+  if (id.startsWith('i:')) return ITEMS[id.slice(2)].name;
+  return charName(id);
+}
+/* 通关某角色可以解锁的内容（选角页展示） */
+function rewardsOf(charId) { return UNLOCKS.filter(u => u.by === charId).map(u => u.id); }
 function announceUnlocks(ids) {
   if (!ids.length) return;
-  toast('解锁新角色：' + ids.map(id => `「${CHARACTERS.find(c => c.id === id).name}」`).join(''), 3600);
+  const chars = ids.filter(id => !id.includes(':')), gear = ids.filter(id => id.includes(':'));
+  const parts = [];
+  if (chars.length) parts.push('新角色' + chars.map(id => `「${unlockName(id)}」`).join(''));
+  if (gear.length) parts.push('新装备' + gear.map(id => `「${unlockName(id)}」`).join(''));
+  toast('解锁' + parts.join('，') + '！可在「解锁图鉴」查看', 4200);
   Sfx.play('crate', 0);
 }
 
@@ -86,7 +137,7 @@ export const SaveGame = {
       stardust: run.stardust, totalDust: run.totalDust, xp: run.xp, level: run.level, pendingLevels: run.pendingLevels,
       weapons: run.weapons.map(w => [w.id, w.tier]), items: run.items, bonus: run.bonus,
       kills: run.kills, time: run.time, shop: run.shop, rerolls: run.rerolls, lastHarvest: run.lastHarvest, lastInterest: run.lastInterest,
-      countedKills: run.countedKills || 0,
+      countedKills: run.countedKills || 0, countedDust: run.countedDust || 0,
     }));
   },
   load() {
@@ -441,9 +492,10 @@ function drawMenu() {
     button('m-play', bx, y, bw, 52, '开始游戏', { kind: 'primary', size: 18 }, () => { Sfx.play('click', 0); openCharSelect(); });
     y += 62;
   }
-  const hw = (bw - 8) / 2;
+  const hw = (bw - 12) / 3;
   button('m-help', bx, y, hw, 44, '玩法说明', { size: 14 }, () => { UI.screen = 'help'; });
-  button('m-set', bx + hw + 8, y, hw, 44, '设置', { size: 14 }, () => { UI.settingsFrom = 'menu'; UI.screen = 'settings'; });
+  button('m-unl', bx + hw + 6, y, hw, 44, '解锁图鉴', { size: 14 }, () => openUnlocks('menu'));
+  button('m-set', bx + (hw + 6) * 2, y, hw, 44, '设置', { size: 14 }, () => { UI.settingsFrom = 'menu'; UI.screen = 'settings'; });
   y += 54;
   soundButtons('m', bx, y, bw);
   y += 62;
@@ -461,12 +513,14 @@ function drawChar() {
   const l = L(), g = G.ctx;
   let y = l.top;
   text('选择你的拾荒机', l.x0, y + 12, 20, C.text, 'left', 900);
-  text('每个角色的属性和初始武器不同', l.x0, y + 34, 12, C.muted, 'left', 400);
-  y += 50;
-  const n = CHARACTERS.length, cols = l.wide ? n : 6, gap = l.wide ? 8 : 6;
-  const cw = (l.LW - gap * (cols - 1)) / cols, chh = Math.min(l.wide ? 120 : 86, cw * 1.7);
-  const nameSize = Math.min(14, cw / 3.4), titleSize = Math.min(11, cw / 4.6);
   const rec = Records.load();
+  const nUnl = CHARACTERS.filter(c => Records.isUnlocked(c.id, rec)).length;
+  text(`已解锁 ${nUnl} / ${CHARACTERS.length} · 点锁住的角色查看条件`, l.x0, y + 34, 12, C.muted, 'left', 400);
+  button('c-unl', l.x0 + l.LW - 92, y, 92, 34, '解锁图鉴', { size: 13, icon: 'ui:unlock' }, () => openUnlocks('char'));
+  y += 50;
+  const n = CHARACTERS.length, cols = l.wide ? 12 : 8, gap = l.wide ? 8 : 5;
+  const cw = (l.LW - gap * (cols - 1)) / cols, chh = Math.min(l.wide ? 112 : 74, cw * 1.75);
+  const nameSize = Math.min(14, cw / 3.2), titleSize = Math.min(11, cw / 4.4);
   CHARACTERS.forEach((ch, i) => {
     const cx = l.x0 + (i % cols) * (cw + gap), cy = y + Math.floor(i / cols) * (chh + gap);
     const sel = ch.id === UI.selChar, locked = !Records.isUnlocked(ch.id, rec);
@@ -477,8 +531,9 @@ function drawChar() {
     drawRobot(g, ch, { face: 1, t: sel && !locked ? UI.t : 0, moving: sel && !locked, walkT: UI.t * 9 });
     g.restore();
     if (locked) icon('ui:lock', cx + cw / 2, cy + 6 + 26 * s, Math.min(26, cw * 0.45));
-    text(ch.name, cx + cw / 2, cy + chh - 24, nameSize, locked ? C.muted : C.text, 'center', 800);
-    text(ch.title, cx + cw / 2, cy + chh - 10, titleSize, sel ? C.accent : C.muted, 'center', 400);
+    text(ch.name, cx + cw / 2, cy + chh - (cw < 50 ? 12 : 24), nameSize, locked ? C.muted : C.text, 'center', 800);
+    if (cw >= 50) text(ch.title, cx + cw / 2, cy + chh - 10, titleSize, sel ? C.accent : C.muted, 'center', 400);
+    if (rec.wins && rec.wins[ch.id]) { g.fillStyle = C.gold; g.beginPath(); g.arc(cx + cw - 7, cy + 7, 3.5, 0, Math.PI * 2); g.fill(); }
     region('char' + i, cx, cy, cw, chh, () => { UI.selChar = ch.id; Sfx.play('click', 0); });
   });
   y += Math.ceil(n / cols) * (chh + gap) + 4;
@@ -487,13 +542,17 @@ function drawChar() {
   const ch = CHARACTERS.find(c => c.id === UI.selChar) || CHARACTERS[0];
   const chLocked = !Records.isUnlocked(ch.id, rec);
   const tx = l.x0 + 108, tw = l.LW - 120;
-  const tokens = chLocked ? [[`解锁条件：${UNLOCKS[ch.id].desc}`, C.gold]] : [];
+  const tokens = [];
+  if (chLocked) { const u = UNLOCK_BY_ID[ch.id], [a, b] = u.prog(rec); tokens.push([`解锁条件：${u.desc}（${Math.min(a, b)}/${b}）`, C.gold]); }
+  else tokens.push([ch.title, C.accent]);
   Object.entries(ch.stats).forEach(([k, v]) => tokens.push([fmtStat(k, v), v > 0 ? C.pos : C.neg]));
   ch.notes.forEach(nt => tokens.push([nt, C.spec]));
   const flowH = flowTokens(tokens, tx, 0, tw, 13, 19, true);
   const startW = ch.weapons || [ch.weapon];
   const wName = WEAPONS[startW[0]].name + (startW.length > 1 ? ` ×${startW.length}` : '');
-  const wl = `初始武器　${wName}` + (ch.items ? `　初始道具　${ch.items.map(id => ITEMS[id].name).join('、')}` : '');
+  const rw = rewardsOf(ch.id);
+  const wl = `初始武器　${wName}` + (ch.items ? `　初始道具　${ch.items.map(id => ITEMS[id].name).join('、')}` : '')
+    + (rw.length ? `　通关奖励　${rw.map(unlockName).join('、')}${rw.every(id => Records.isUnlocked(id, rec)) ? '（已获得）' : ''}` : '');
   const wlines = wrap(wl, tw - 30, 13, 400);
   const dh = Math.max(130, 46 + flowH + wlines.length * 18 + 22);
   panel(l.x0, y, l.LW, dh, { fill: C.panel2, stroke: C.line, r: 12 });
@@ -504,7 +563,6 @@ function drawChar() {
   if (chLocked) icon('ui:lock', l.x0 + 54, y + dh / 2, 40);
   let ty = y + 22;
   text(ch.name, tx, ty, 20, C.text, 'left', 900);
-  text(ch.title, tx + measure(ch.name, 20, 900) + 8, ty + 1, 13, C.accent, 'left', 700);
   ty += 16;
   flowTokens(tokens, tx, ty, tw, 13, 19, false);
   ty += flowH + 2;
@@ -525,8 +583,78 @@ function drawChar() {
 
   const by = Math.max(y + 70, l.bottom - 50);
   button('c-back', l.x0, by, 96, 46, '返回', {}, () => toMenu());
-  if (chLocked) button('c-go', l.x0 + 106, by, l.LW - 106, 46, '尚未解锁', { size: 16, dim: true, icon: 'ui:lock' }, () => { Sfx.play('error', 0); toast(`解锁条件：${UNLOCKS[ch.id].desc}`); });
+  if (chLocked) button('c-go', l.x0 + 106, by, l.LW - 106, 46, '尚未解锁 · 查看指引', { size: 15, dim: true, icon: 'ui:lock' }, () => { Sfx.play('click', 0); openUnlocks('char'); });
   else button('c-go', l.x0 + 106, by, l.LW - 106, 46, '出发', { kind: 'primary', size: 17 }, () => startGame());
+}
+
+/* ---------------- 解锁图鉴：全部解锁条件 + 进度 ---------------- */
+function openUnlocks(from) { UI.unlFrom = from; UI.unlTab = UI.unlTab || 'c'; UI.unlPage = 0; UI.screen = 'unlocks'; Sfx.play('click', 0); }
+function drawUnlocks() {
+  overlay(0.88);
+  const l = L(), g = G.ctx, rec = Records.load();
+  const pw = Math.min(l.LW, 560), px = l.cx - pw / 2;
+  let y = l.top;
+  text('解锁图鉴', px, y + 14, 22, C.text, 'left', 900);
+  const all = UNLOCKS.filter(u => (UI.unlTab === 'c') === !u.id.includes(':'));
+  const got = all.filter(u => Records.isUnlocked(u.id, rec)).length;
+  const cnt = UI.unlTab === 'c'
+    ? `已拥有角色 ${CHARACTERS.filter(c => Records.isUnlocked(c.id, rec)).length} / ${CHARACTERS.length}`
+    : `已解锁装备 ${got} / ${all.length}`;
+  text(cnt, px + pw, y + 16, 12, C.muted, 'right', 600);
+  y += 38;
+  const tw = (pw - 8) / 2;
+  button('u-tc', px, y, tw, 36, '角色', { kind: UI.unlTab === 'c' ? 'on' : 'normal', size: 14 }, () => { UI.unlTab = 'c'; UI.unlPage = 0; });
+  button('u-tg', px + tw + 8, y, tw, 36, '强力装备', { kind: UI.unlTab === 'g' ? 'on' : 'normal', size: 14 }, () => { UI.unlTab = 'g'; UI.unlPage = 0; });
+  y += 46;
+  if (UI.unlTab === 'g') {
+    for (const s2 of wrap('强力装备解锁后才会出现在商店里；它们都很强，但各有明显代价，需要围绕它搭配构筑。', pw, 12, 400)) { text(s2, px, y + 6, 12, C.muted, 'left', 400); y += 17; }
+    y += 6;
+  }
+  const rowH = 62, footer = 60;
+  const per = Math.max(1, Math.floor((l.bottom - footer - y) / (rowH + 6)));
+  const pages = Math.ceil(all.length / per);
+  UI.unlPage = clamp(UI.unlPage || 0, 0, pages - 1);
+  const list = all.slice(UI.unlPage * per, UI.unlPage * per + per);
+  for (const u of list) {
+    const done = Records.isUnlocked(u.id, rec);
+    const [a, b] = u.prog(rec);
+    panel(px, y, pw, rowH, { fill: C.panel2, stroke: done ? 'rgba(124,255,178,0.45)' : C.line, r: 12 });
+    const ix = px + 32, iy = y + rowH / 2;
+    if (u.id.includes(':')) {
+      g.globalAlpha = done ? 1 : 0.45; icon(u.id, ix, iy, 40); g.globalAlpha = 1;
+    } else {
+      const ch = CHARACTERS.find(c => c.id === u.id);
+      g.save(); g.translate(ix, iy + 4); g.scale(0.85, 0.85); if (!done) g.globalAlpha = 0.35;
+      drawRobot(g, ch, { face: 1, t: UI.t });
+      g.restore();
+    }
+    if (!done) icon('ui:lock', ix + 14, iy + 14, 16);
+    const tx = px + 64, bw2 = pw - 64 - 14;
+    let nm = unlockName(u.id);
+    if (u.id.startsWith('w:')) nm += ' · 武器';
+    else if (u.id.startsWith('i:')) nm += ' · 道具';
+    else nm += ' · ' + CHARACTERS.find(c => c.id === u.id).title;
+    text(nm, tx, y + 17, 14, done ? C.text : '#cfc8e8', 'left', 800);
+    text(done ? '已解锁' : `${Math.min(a, b)} / ${b}`, px + pw - 14, y + 17, 12, done ? C.pos : C.gold, 'right', 700);
+    const line = wrap(u.desc, bw2, 12, 400)[0];
+    text(line, tx, y + 36, 12, C.muted, 'left', 400);
+    g.fillStyle = 'rgba(255,255,255,0.08)'; rr(g, tx, y + 47, bw2, 6, 3); g.fill();
+    const pf = done ? 1 : clamp(a / b, 0, 1);
+    if (pf > 0) { g.fillStyle = done ? C.pos : C.gold; rr(g, tx, y + 47, Math.max(6, bw2 * pf), 6, 3); g.fill(); }
+    if (u.id.includes(':')) region('u-r-' + u.id, px, y, pw, rowH, () => {
+      if (u.id.startsWith('w:')) UI.modal = { type: 'view', id: u.id };
+      else if (u.id.startsWith('i:')) UI.modal = { type: 'view', id: u.id };
+    });
+    y += rowH + 6;
+  }
+  const by = l.bottom - 48;
+  if (pages > 1) {
+    button('u-prev', px, by, 64, 44, '‹', { size: 20, dim: UI.unlPage === 0 }, () => { if (UI.unlPage > 0) UI.unlPage--; });
+    text(`${UI.unlPage + 1} / ${pages}`, px + 96, by + 23, 13, C.muted, 'center', 700);
+    button('u-next', px + 128, by, 64, 44, '›', { size: 20, dim: UI.unlPage >= pages - 1 }, () => { if (UI.unlPage < pages - 1) UI.unlPage++; });
+  }
+  const bx = pages > 1 ? px + 200 : px;
+  button('u-back', bx, by, px + pw - bx, 44, '返回', { kind: 'primary', size: 16 }, () => { UI.screen = UI.unlFrom || 'menu'; });
 }
 
 const HELP = [
@@ -535,7 +663,8 @@ const HELP = [
   ['波次', '撑到倒计时结束即过关，共 20 波；第 5 / 10 / 15 / 18 波有精英，第 20 波要击败星屑虫后'],
   ['新敌人', '自爆虫靠近会闪烁后爆炸；狙击虫亮红色激光时快躲开；钻地虫在地下打不到，会从脚边钻出'],
   ['无尽', '通关后可以带着当前构筑继续挑战无尽模式，每 5 波出精英，每 10 波轮流出现三个 Boss'],
-  ['解锁', '部分角色需要达成条件才能使用，选角页点开可以看到解锁条件'],
+  ['解锁', '共 24 个角色，一半需要解锁；强力武器 / 道具要用指定角色通关才会出现在商店。标题页的「解锁图鉴」里能看到全部条件和进度'],
+  ['回复塔', '难度较高时可以买回复塔：每波开始在身边部署，站在绿圈里会持续回血'],
   ['星屑', '敌人掉落，既是货币也是经验，靠近会自动吸取；波次结束时地上的星屑自动收回'],
   ['升级', '每波结束后结算，每升一级选一项属性强化'],
   ['商店', '买武器（最多 6 把）和道具；锁定的商品刷新时保留；点卡片看完整说明'],
@@ -863,6 +992,30 @@ function modalPanel(l, mw, ph, tc) {
   return { px, py };
 }
 function closeModal() { UI.modal = null; }
+/* 解锁图鉴里查看装备（不在对局中，只展示基础数值） */
+function drawViewModal(m, l) {
+  const isW = m.id.startsWith('w:'), id = m.id.slice(2), def = isW ? WEAPONS[id] : ITEMS[id];
+  const tier = isW ? 0 : def.rarity - 1, tc = TIER_COLORS[tier], mw = Math.min(360, l.LW);
+  const rows = [];
+  if (isW) {
+    rows.push([`伤害 ${def.dmg.join(' / ')}（按品质）`, C.text]);
+    rows.push([`冷却 ${def.cd.map(v => v + 's').join(' / ')}`, C.text]);
+    rows.push([`射程 ${def.range} · 价格 ${def.price} 起`, C.text]);
+  } else {
+    Object.entries(def.mods || {}).forEach(([k, v]) => rows.push([fmtStat(k, v), v > 0 ? C.pos : C.neg]));
+    rows.push([`价格 ${def.price} 起${def.max ? ` · 最多持有 ${def.max} 个` : ''}`, C.text]);
+  }
+  const desc = wrap(def.desc || '', mw - 32, 13, 400);
+  const ph = 16 + 46 + 14 + rows.length * 20 + desc.length * 19 + 16 + 42 + 16;
+  const { px, py } = modalPanel(l, mw, ph, tc);
+  iconBox(px + 16, py + 16, 44, m.id);
+  text(def.name, px + 70, py + 30, 17, tc, 'left', 800);
+  text(isW ? `${def.type === 'melee' ? '近战' : '远程'}武器` : `道具 · ${TIER_NAMES[tier]}`, px + 70, py + 50, 12, C.muted, 'left', 400);
+  let y = py + 84;
+  rows.forEach(([t, c]) => { text(t, px + 16, y, 13, c, 'left', 600); y += 20; });
+  desc.forEach(t => { text(t, px + 16, y, 13, C.spec, 'left', 400); y += 19; });
+  button('mv-close', px + 16, py + ph - 58, mw - 32, 42, '关闭', { size: 14 }, closeModal);
+}
 
 function drawDetailModal(m, l) {
   const run = G.run;
@@ -1001,6 +1154,7 @@ function drawModal() {
   else if (m.type === 'stats') drawStatsModal(l);
   else if (m.type === 'sets') drawSetsModal(l);
   else if (m.type === 'confirm') drawConfirm(m, l);
+  else if (m.type === 'view') drawViewModal(m, l);
 }
 
 /* =========================================================
@@ -1019,6 +1173,7 @@ export function drawUI(dt, t) {
   else if (s === 'pause') drawPause();
   else if (s === 'end') drawEnd();
   else if (s === 'settings') drawSettings();
+  else if (s === 'unlocks') drawUnlocks();
   drawTutorial(dt);
   if (UI.modal) drawModal();
   drawToast(dt);
@@ -1045,7 +1200,9 @@ export function initUI() {
     UI.endWin = win; UI.screen = 'end'; UI.modal = null;
     announceUnlocks(Records.progress());
   };
-  if (!Records.isUnlocked(UI.selChar, r)) UI.selChar = 'rivet';
+  const fresh0 = Records.progress();               // 老存档：按新规则补发解锁，并同步商店锁定
+  if (fresh0.length) setTimeout(() => announceUnlocks(fresh0), 600);
+  if (!Records.isUnlocked(UI.selChar, Records.load())) UI.selChar = 'rivet';
   if (r.runs && !G.settings.tutorialDone) setSetting('tutorialDone', true);   // 老玩家不再显示新手引导
 }
 

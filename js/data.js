@@ -119,6 +119,32 @@ export const CHARACTERS = [
     stats: { armor: 8, maxHp: 15, speed: -25, atkSpd: -10 }, weapon: 'rocket', stillBonus: 25, notes: ['站着不动时伤害 +25%'] },
   { id: 'shade', name: '幽影', title: '刺客型', color: '#37334f', accent: '#e040fb',
     stats: { dodge: 25, crit: 15, maxHp: -1, melee: 1 }, weapon: 'blade', critMultBonus: 0.5, notes: ['暴击伤害额外 +50%'] },
+
+  /* ---- 第二批角色（大多需要解锁，条件见 ui.js 的 UNLOCKS） ---- */
+  { id: 'miner', name: '矿镐', title: '采掘型', color: '#c49a5a', accent: '#ffe082',
+    stats: { harvest: 12, pickup: 50, armor: 2, atkSpd: -10 }, weapon: 'harpoon', crateMul: 3, notes: ['补给箱出现几率 ×3'] },
+  { id: 'hawk', name: '鹰眼', title: '远射型', color: '#4a6fa5', accent: '#ffd54f', eye: 'one',
+    stats: { ranged: 1, range: 60, speed: -10, maxHp: -4, dmgPct: -5 }, weapon: 'nailgun', onlyType: 'ranged', notes: ['商店只出现远程武器'] },
+  { id: 'brawler', name: '拳王', title: '格斗型', color: '#c0504d', accent: '#ffcc80',
+    stats: { melee: 6, maxHp: 12, armor: 2, atkSpd: 10, lifesteal: 3, range: -15 }, weapon: 'wrench', onlyType: 'melee', notes: ['商店只出现近战武器'] },
+  { id: 'mechanic', name: '机修', title: '建造型', color: '#d18b47', accent: '#80deea',
+    stats: { engineering: 8, dmgPct: -20 }, weapon: 'wrench', items: ['mine', 'healtower'], notes: ['开局自带地雷投放器和回复塔'] },
+  { id: 'batwing', name: '血蝠', title: '吸血型', color: '#5b2a3c', accent: '#ff4d6d',
+    stats: { lifesteal: 15, atkSpd: 10, maxHp: -3, regen: -6 }, weapon: 'blade', notes: ['生命再生大幅降低，主要靠吸血回血'] },
+  { id: 'gunner', name: '炮手', title: '火力型', color: '#6b7a3a', accent: '#ff7043',
+    stats: { dmgPct: 15, atkSpd: -15, speed: -5 }, weapon: 'rocket', explodeMul: 1.35, notes: ['爆炸范围 +35%'] },
+  { id: 'quantum', name: '量子', title: '相位型', color: '#7fd8e8', accent: '#b388ff',
+    stats: { dodge: 35, speed: 10, maxHp: -5, armor: -2 }, weapon: 'arc', notes: ['极高闪避，但几乎不能挨打'] },
+  { id: 'thorn', name: '荆棘', title: '反伤型', color: '#4f7a4a', accent: '#c6ff4a',
+    stats: { armor: 5, maxHp: 4, dmgPct: -15 }, weapon: 'hammer', items: ['spikes', 'spikes'], notes: ['开局自带两层尖刺外壳'] },
+  { id: 'broker', name: '掮客', title: '商人型', color: '#8a7a5a', accent: '#ffd166',
+    stats: { dmgPct: -15, luck: 10 }, weapon: 'nailgun', discount: 0.15, items: ['piggy'], notes: ['商店价格 -15%', '开局自带储蓄芯片'] },
+  { id: 'desperado', name: '背水', title: '绝境型', color: '#8e2f2f', accent: '#ffab40',
+    stats: { maxHp: 10, atkSpd: 12, armor: 1 }, weapon: 'chainsaw', items: ['rage'], notes: ['开局自带绝境协议：生命低于一半时伤害 +30%'] },
+  { id: 'hivebot', name: '蜂巢', title: '僚机型', color: '#d4a017', accent: '#5c4a12',
+    stats: { engineering: 10, dmgPct: -10, speed: 5 }, weapon: 'wrench', items: ['drone', 'drone'], notes: ['开局自带两架环绕无人机'] },
+  { id: 'glass', name: '琉璃', title: '玻璃炮', color: '#9fe6ff', accent: '#ff79b8',
+    stats: { dmgPct: 60, crit: 10, maxHp: -6, armor: -5 }, weapon: 'railgun', notes: ['伤害极高，一碰就碎'] },
 ];
 
 /* ---------------- 武器 ----------------
@@ -162,6 +188,17 @@ export const WEAPONS = {
   frost:    { name: '冷凝枪', type: 'ranged', color: '#84ffff',
               dmg: [4, 6, 9, 14], cd: [0.42, 0.4, 0.37, 0.33], range: 300,
               scale: { ranged: 0.5 }, knock: 1, price: 18, proj: { speed: 600, pierce: 0, size: 4, slow: [0.3, 0.35, 0.4, 0.5] }, desc: '命中使敌人减速' },
+
+  /* ---- 需要解锁的强力武器：输出高，但价格贵、各有短板 ---- */
+  laser:    { name: '光束炮', type: 'ranged', color: '#ff5fd2',
+              dmg: [4, 6, 10, 15], cd: [0.42, 0.39, 0.36, 0.32], range: 240,
+              scale: { ranged: 0.5 }, knock: 1, price: 40, proj: { hitscan: true, beam: 3 }, desc: '高频贯穿光束，射程较短' },
+  flamer:   { name: '火焰喷射器', type: 'ranged', color: '#ff8a3d',
+              dmg: [2, 3, 5, 8], cd: [0.36, 0.34, 0.31, 0.28], range: 155,
+              scale: { ranged: 0.3, melee: 0.25 }, knock: 0, price: 36, proj: { speed: 420, pierce: 1, size: 7, count: [3, 3, 4, 4], spread: 0.5, burn: 0.4, flame: true }, desc: '近距离喷火并点燃敌人（每秒额外受伤）' },
+  singularity: { name: '奇点发射器', type: 'ranged', color: '#b388ff',
+              dmg: [3, 5, 8, 12], cd: [3.6, 3.4, 3.1, 2.8], range: 380,
+              scale: { ranged: 0.4 }, knock: 0, price: 48, proj: { speed: 200, pierce: 999, size: 10, singularity: [110, 120, 130, 145] }, desc: '发射黑洞，把周围敌人吸到一起并持续伤害；冷却很长' },
 };
 export const WEAPON_PRICE_MUL = [1, 1.9, 3.4, 6];
 
@@ -178,6 +215,7 @@ const WEAPON_TAGS = {
   wrench: ['tool'], chainsaw: ['tool'], hammer: ['tool', 'heavy'], blade: ['energy'], harpoon: ['precise'],
   nailgun: ['tool', 'precise'], arc: ['energy'], shotgun: ['heavy'], railgun: ['energy', 'precise'],
   rocket: ['heavy'], disc: ['precise'], frost: ['energy'],
+  laser: ['energy', 'precise'], flamer: ['heavy', 'tool'], singularity: ['energy'],
 };
 for (const id in WEAPON_TAGS) WEAPONS[id].tags = WEAPON_TAGS[id];
 
@@ -249,6 +287,15 @@ export const ITEMS = {
   titan:     { name: '泰坦装甲', rarity: 4, price: 100, mods: { armor: 8, maxHp: 15, speed: -8 } },
   crown:     { name: '血族王冠', rarity: 4, price: 105, mods: { lifesteal: 10, dmgPct: 10, regen: -3 } },
   midas:     { name: '点金手', rarity: 4, price: 90, mods: { harvest: 25 }, special: { doubleDrop: 2 }, max: 1, desc: '敌人有 20% 几率掉落双倍星屑' },
+
+  /* ---- 回复塔：普通商店道具 ---- */
+  healtower: { name: '回复塔', rarity: 2, price: 32, mods: { engineering: 1 }, special: { healTower: 1 }, max: 3, desc: '每波开始时在附近部署一座回复塔：站在绿圈里每 2 秒回复生命（随工程学提升）' },
+
+  /* ---- 需要解锁的强力道具：收益大，代价也大 ---- */
+  overdrive: { name: '超载核心', rarity: 4, price: 120, mods: { atkSpd: 40, dmgPct: 20 }, special: { hpDrain: 1 }, max: 1, desc: '每 3 秒流失 1 点生命（不会因此死亡）' },
+  aegis:     { name: '神盾阵列', rarity: 4, price: 115, mods: { armor: 10, maxHp: 10, speed: -15, atkSpd: -10 }, special: { shield: 1 }, max: 1, desc: '额外一层护盾，但非常笨重' },
+  chrono:    { name: '时停怀表', rarity: 3, price: 75, mods: { dmgPct: -8 }, special: { freeze: 1 }, max: 1, desc: '每 12 秒冻结全场敌人 1.5 秒（Boss 只减速）' },
+  goldheart: { name: '黄金心脏', rarity: 4, price: 100, mods: { maxHp: 25, regen: 6, harvest: -10, dmgPct: -5 }, max: 1, desc: '大幅提升生存，但收获减少' },
 };
 
 /* ---------------- 敌人 ----------------

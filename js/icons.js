@@ -204,6 +204,70 @@ const DRAW = {
     LS(segs, 6, '#84ffff');
     C(50, 50, 8); F('#e0ffff', 4);
   },
+  'w:laser'() {
+    g.save(); g.translate(46, 56); g.rotate(-0.6);
+    R(-38, -12, 52, 24, 8); F('#4a3f66');
+    R(12, -7, 22, 14, 4); F(M2);
+    C(-20, 0, 6); F('#ff5fd2', 3);
+    g.restore();
+    g.save(); g.translate(46, 56); g.rotate(-0.6);
+    LN(34, 0, 62, 0, 9, 'rgba(255,95,210,0.5)');
+    LN(34, 0, 62, 0, 3.5, '#ffffff');
+    g.restore();
+  },
+  'w:flamer'() {
+    g.save(); g.translate(44, 58); g.rotate(-0.5);
+    R(-36, -22, 18, 30, 7); F('#d84315');
+    R(-22, -8, 44, 16, 5); F(M3);
+    R(18, -6, 12, 12, 3); F(M2);
+    g.restore();
+    g.beginPath(); g.moveTo(66, 38); g.bezierCurveTo(74, 30, 80, 20, 90, 10); g.bezierCurveTo(92, 26, 88, 36, 94, 44);
+    g.bezierCurveTo(84, 44, 78, 46, 70, 46); g.closePath(); F('#ff8a3d', 4);
+    g.beginPath(); g.moveTo(70, 42); g.bezierCurveTo(76, 36, 80, 30, 86, 24); g.bezierCurveTo(86, 34, 86, 38, 88, 42); g.closePath(); FL('#ffd54f');
+  },
+  'w:singularity'() {
+    glow(50, 50, 46, 'rgba(124,77,255,0.45)');
+    g.save(); g.strokeStyle = '#b388ff'; g.lineWidth = 5; g.lineCap = 'round';
+    for (let k = 0; k < 3; k++) { g.beginPath(); g.arc(50, 50, 22 + k * 9, k * 2.1, k * 2.1 + 2.4); g.stroke(); }
+    g.restore();
+    C(50, 50, 16); F('#0a0414');
+    C(50, 50, 16); g.strokeStyle = '#e1bee7'; g.lineWidth = 3; g.stroke();
+  },
+  'i:healtower'() {
+    glow(50, 30, 30, 'rgba(124,255,178,0.45)');
+    R(22, 72, 56, 18, 6); F('#334a42');
+    R(38, 36, 24, 40, 5); F('#4c6e62');
+    R(44, 12, 12, 34, 3); F('#c8ffe0', 4);
+    R(33, 23, 34, 12, 3); F('#c8ffe0', 4);
+    R(46, 14, 8, 30, 2); FL('#7CFFB2'); R(35, 25, 30, 8, 2); FL('#7CFFB2');
+  },
+  'i:overdrive'() {
+    glow(50, 52, 44, 'rgba(255,82,82,0.4)');
+    hex(50, 52, 36); F('#3a2236');
+    hex(50, 52, 24); F('#ff5252', 4);
+    P(56, 30, 40, 56, 50, 56, 44, 76, 62, 48, 52, 48, 58, 30); F('#fff3c4', 3);
+    drop(80, 22, 7); F('#ff3355', 3);
+  },
+  'i:aegis'() {
+    shield(50, 8, 74, 84); F('#90a4ae');
+    shield(50, 20, 50, 58); F('#ffd54f', 4);
+    star(50, 48, 13, 6, 5); F('#fff8e1', 3);
+    HL(34, 26, 8, 4, -0.5);
+  },
+  'i:chrono'() {
+    R(44, 6, 12, 10, 3); F('#ffd54f');
+    C(50, 54, 36); F('#ffd54f');
+    C(50, 54, 28); F('#e8f7ff', 3);
+    LS([[50, 54, 50, 34], [50, 54, 64, 62]], 4, '#2a2140');
+    C(50, 54, 4); FL('#2a2140');
+    g.save(); g.globalAlpha = 0.5; g.fillStyle = '#84ffff'; P(20, 40, 30, 28, 40, 40); g.fill(); P(64, 80, 74, 70, 82, 82); g.fill(); g.restore();
+  },
+  'i:goldheart'() {
+    glow(50, 50, 46, 'rgba(255,213,79,0.45)');
+    heart(50, 52, 36); F('#ffc107');
+    heart(50, 52, 24); FL('#ffe082');
+    HL(36, 36, 8, 5, -0.6, 0.55);
+  },
 
   /* ===== 道具 · 普通 ===== */
   'i:battery'() {

@@ -40,7 +40,7 @@ export function restoreRun(s) {
     wave: s.wave, endless: !!s.endless, stardust: s.stardust, totalDust: s.totalDust, xp: s.xp, level: s.level,
     pendingLevels: s.pendingLevels, items: { ...s.items }, bonus: { ...s.bonus }, kills: s.kills, time: s.time,
     shop: s.shop || [], rerolls: s.rerolls || 0, lastHarvest: s.lastHarvest || 0, lastInterest: s.lastInterest || 0,
-    countedKills: s.countedKills || 0,
+    countedKills: s.countedKills || 0, countedDust: s.countedDust || 0,
   });
   run.weapons = s.weapons.map(([id, tier]) => makeWeapon(id, tier));
   recomputeStats();
@@ -79,6 +79,7 @@ export function addItem(id) {
     p.hp = Math.min(p.hp, run.stats.maxHp);
     const sp = ITEMS[id].special;
     if (sp && sp.turret) placeTurret();
+    if (sp && sp.healTower) placeHealer();
     if (sp && sp.shield) p.shield = Math.min(p.shield + 1, run.special.shield);
   }
 }
@@ -130,7 +131,7 @@ export function rollRarity() {
 }
 function randomItemId(tier) {
   for (let t = tier; t >= 0; t--) {
-    const pool = Object.keys(ITEMS).filter(id => ITEMS[id].rarity - 1 === t && canTakeItem(id));
+    const pool = Object.keys(ITEMS).filter(id => ITEMS[id].rarity - 1 === t && canTakeItem(id) && !G.locked.has('i:' + id));
     if (pool.length) return pick(pool);
   }
   return 'battery';
@@ -138,7 +139,10 @@ function randomItemId(tier) {
 function genOffer() {
   const tier = rollRarity();
   if (Math.random() < 0.38) {
-    const entries = Object.keys(WEAPONS).map(id => [id, run.weapons.some(w => w.id === id) ? 2.2 : 1]);
+    const only = run.char.onlyType;
+    const entries = Object.keys(WEAPONS)
+      .filter(id => !G.locked.has('w:' + id) && (!only || WEAPONS[id].type === only))
+      .map(id => [id, run.weapons.some(w => w.id === id) ? 2.2 : 1]);
     const id = weightedPick(entries);
     return { kind: 'weapon', id, tier, price: weaponPrice(id, tier), locked: false, sold: false };
   }
@@ -167,7 +171,8 @@ export function startWave() {
       dead: false, lastSteal: -1, hurtT: 0,
     },
     enemies: [], newEnemies: [], bullets: [], ebullets: [], pickups: [], markers: [], hazards: [],
-    particles: [], texts: [], rings: [], beams: [], turrets: [], mines: [], boomQ: [],
+    particles: [], texts: [], rings: [], beams: [], turrets: [], healers: [], vortices: [], mines: [], boomQ: [],
+    freezeT: 12, drainT: 3,
     waveKills: 0, mineT: 1.5, droneAng: 0, dronePos: [], shake: 0, lastVib: -9,
     ending: false, endT: 0, eliteDone: false, bossDone: false, bossDead: false, winT: 0, deathT: 0,
     banner: {
@@ -178,6 +183,7 @@ export function startWave() {
   });
   for (const w of run.weapons) { w.cd = rand(0.15, 0.5); w.atk = null; w.recoil = 0; w.ext = 0; w.aim = -Math.PI / 2; }
   for (let i = 0; i < (run.special.turret || 0); i++) placeTurret();
+  for (let i = 0; i < (run.special.healTower || 0); i++) placeHealer();
   updateCamera(0, W.player.x, W.player.y, true);
   G.state = 'playing';
   if (G.hooks.waveStart) G.hooks.waveStart();
@@ -316,6 +322,10 @@ function updatePlayer(dt) {
   if (s.regen > 0 && p.hp < s.maxHp) {
     p.regenAcc += s.regen * 0.1 * dt;
     if (p.regenAcc >= 1) { const n = Math.floor(p.regenAcc); p.regenAcc -= n; heal(n); }
+  }
+  if (run.special.hpDrain) {      // 超载核心：持续流失生命，但不会因此死亡
+    W.drainT -= dt;
+    if (W.drainT <= 0) { W.drainT = 3 / run.special.hpDrain; if (p.hp > 1) { p.hp--; addText(p.x, p.y - 30, '-1', '#ff8a80', 12); } }
   }
   const sm = run.special.shield || 0;
   if (sm > 0 && p.shield < sm) {
@@ -501,6 +511,14 @@ function updateEnemies(dt) {
     if (e.spawnT > 0) e.spawnT -= dt;
     let slowF = 1;
     if (e.slow > 0) { e.slow -= dt; slowF = 1 - e.slowAmt; } else e.slowAmt = 0;
+    if (e.burn > 0) {             // 灼烧：每 0.5 秒结算一次
+      e.burn -= dt; e.burnAcc = (e.burnAcc || 0) + dt;
+      if (e.burnAcc >= 0.5) {
+        e.burnAcc -= 0.5;
+        damageEnemy(e, Math.max(1, Math.round(e.burnDmg * 0.5)), { burn: true });
+        if (e.dead) continue;
+      }
+    }
     const dx = p.x - e.x, dy = p.y - e.y, d = Math.hypot(dx, dy) || 1;
     const ux = dx / d, uy = dy / d;
     const spd = e.spd * slowF;
@@ -793,9 +811,9 @@ function damageEnemy(e, dmg, o = {}) {
     const kr = 1 - (e.d.knockRes || 0);
     e.kx += o.kx * 25 * kr; e.ky += o.ky * 25 * kr;
   }
-  if (G.settings.dmgNums) addText(e.x + rand(-8, 8), e.y - e.r - 4, String(dmg), o.crit ? '#ffd54f' : '#ffffff', o.crit ? 21 : 15);
+  if (G.settings.dmgNums) addText(e.x + rand(-8, 8), e.y - e.r - 4, String(dmg), o.crit ? '#ffd54f' : o.burn ? '#ffab66' : '#ffffff', o.crit ? 21 : o.burn ? 12 : 15);
   if (o.lifesteal) tryLifesteal();
-  Sfx.play('hit');
+  if (!o.burn) Sfx.play('hit');
   if (e.hp <= 0) killEnemy(e);
 }
 
@@ -821,7 +839,7 @@ function killEnemy(e) {
   }
   const lf = Math.max(0, 1 + run.stats.luck / 100);
   if (Math.random() < 0.012 * lf) spawnPickup(e.x, e.y, 'battery');
-  if (e.type === 'elite' || Math.random() < 0.005 * lf) spawnPickup(e.x, e.y, 'crate');
+  if (e.type === 'elite' || Math.random() < 0.005 * lf * (run.char.crateMul || 1)) spawnPickup(e.x, e.y, 'crate');
   if (e.d.split) for (let k = 0; k < e.d.split; k++) spawnEnemy('mini', e.x + rand(-14, 14), e.y + rand(-14, 14));
   if (run.special.boom && Math.random() < 0.15 * run.special.boom) W.boomQ.push({ x: e.x, y: e.y });
   if (e.type === 'elite') { W.shake = 10; burst(e.x, e.y, '#fff3c4', 30, 320); }
@@ -929,7 +947,7 @@ function updateMelee(w, def, dt) {
   if (def.aoe) {
     if (!a.peaked && f >= 0.45) {
       a.peaked = true;
-      const R = def.aoe[w.tier];
+      const R = def.aoe[w.tier] * (run.char.explodeMul || 1);
       for (const e of W.enemies) {
         if (e.dead || e.hidden) continue;
         const lim = R + e.r, dd = d2(tx, ty, e.x, e.y);
@@ -973,13 +991,14 @@ function fireRanged(w, def, target, range) {
       vx: Math.cos(a) * P.speed, vy: Math.sin(a) * P.speed, spd: P.speed,
       def, tier: w.tier, pierce: P.pierce || 0, maxDist: range * (P.spread ? 1.0 : 1.12) + 10, dist: 0,
       r: P.size || 4, hit: new Set(), color: def.color,
-      kind: P.boomerang ? 'disc' : P.explode ? 'rocket' : 'bullet',
-      explode: tierVal(P.explode, w.tier) || 0, chain: tierVal(P.chain, w.tier) || 0, slow: tierVal(P.slow, w.tier) || 0,
+      kind: P.boomerang ? 'disc' : P.explode ? 'rocket' : P.flame ? 'flame' : P.singularity ? 'sing' : 'bullet',
+      burn: P.burn || 0, sing: tierVal(P.singularity, w.tier) || 0,
+      explode: (tierVal(P.explode, w.tier) || 0) * (run.char.explodeMul || 1), chain: tierVal(P.chain, w.tier) || 0, slow: tierVal(P.slow, w.tier) || 0,
       rot: 0, back: false, trailT: 0,
     });
   }
   sparks(w.bx + Math.cos(ang) * 16, w.by + Math.sin(ang) * 16, def.color, 2);
-  Sfx.play(P.explode ? 'rocket' : 'shoot');
+  Sfx.play(P.explode || P.singularity ? 'rocket' : 'shoot');
 }
 
 function fireRail(w, def, ang, range, multi) {
@@ -993,8 +1012,10 @@ function fireRail(w, def, ang, range, multi) {
       const lim = e.r + 7;
       if (segDist2(e.x, e.y, x1, y1, x2, y2) < lim * lim) hitWithWeapon(e, def, w.tier, cx, cy, 1);
     }
-    W.beams.push({ x1, y1, x2, y2, life: 0.28, max: 0.28, color: def.color, width: 7 });
+    const bl = def.proj.beam ? 0.12 : 0.28;
+    W.beams.push({ x1, y1, x2, y2, life: bl, max: bl, color: def.color, width: def.proj.beam || 7 });
   }
+  if (def.proj.beam) { Sfx.play('zap', 0.06); return; }   // 光束炮：射速高，不震屏
   W.shake = Math.max(W.shake, 3);
   Sfx.play('rail', 0.05);
 }
@@ -1025,6 +1046,33 @@ function explodeBullet(b) {
   explode(b.x, b.y, b.explode, Math.max(1, Math.round(dmg)), { crit, lifesteal: true });
 }
 
+/* 奇点：黑洞持续 2 秒，把附近的敌人吸向中心，每 0.33 秒造成一次伤害 */
+function spawnVortex(b) {
+  W.vortices.push({ x: b.x, y: b.y, R: b.sing, t: 2, max: 2, tick: 0, def: b.def, tier: b.tier });
+  W.rings.push({ x: b.x, y: b.y, r: b.sing, maxR: 12, life: 0.4, max: 0.4, color: '#b388ff', width: 4 });
+  Sfx.play('zap', 0);
+}
+function updateVortices(dt) {
+  if (!W.vortices.length) return;
+  for (const v of W.vortices) {
+    v.t -= dt; v.tick -= dt;
+    const hit = v.tick <= 0;
+    if (hit) v.tick = 0.33;
+    for (const e of W.enemies) {
+      if (e.dead || e.hidden) continue;
+      const dx = v.x - e.x, dy = v.y - e.y, dd = Math.hypot(dx, dy) || 1;
+      if (dd > v.R + e.r) continue;
+      if (!e.d.boss) {
+        const pull = 260 * (1 - (e.d.knockRes || 0) * 0.8) * Math.min(1, dd / 30);
+        e.x += dx / dd * pull * dt; e.y += dy / dd * pull * dt;
+      }
+      if (hit) hitWithWeapon(e, v.def, v.tier, 0, 0, 1);
+    }
+    if (v.t <= 0) { v.dead = true; burst(v.x, v.y, '#b388ff', 14, 200); }
+  }
+  W.vortices = W.vortices.filter(v => !v.dead);
+}
+
 function updateBullets(dt) {
   const p = W.player;
   for (const b of W.bullets) {
@@ -1045,6 +1093,16 @@ function updateBullets(dt) {
       }
     }
     b.x += b.vx * dt; b.y += b.vy * dt; b.dist += b.spd * dt;
+    if (b.kind === 'sing') {      // 奇点弹不直接伤害，飞到 60% 射程或撞上敌人就展开黑洞
+      let open = b.dist > b.maxDist * 0.6;
+      if (!open) for (const e of W.enemies) {
+        if (e.dead || e.hidden || e.spawnT > 0.15) continue;
+        const lim = e.r + b.r;
+        if (d2(b.x, b.y, e.x, e.y) < lim * lim) { open = true; break; }
+      }
+      if (open) { spawnVortex(b); b.dead = true; }
+      continue;
+    }
     if (b.kind !== 'disc' && b.dist > b.maxDist) { if (b.explode) explodeBullet(b); b.dead = true; continue; }
     if (b.x < -60 || b.y < -60 || b.x > ARENA.w + 60 || b.y > ARENA.h + 60) { b.dead = true; continue; }
     for (const e of W.enemies) {
@@ -1057,6 +1115,7 @@ function updateBullets(dt) {
       if (b.fixed) damageEnemy(e, b.fixed, { kx: b.vx / dl * 3, ky: b.vy / dl * 3 });
       else hitWithWeapon(e, b.def, b.tier, b.vx / dl, b.vy / dl, 1);
       if (b.slow) { e.slow = 1.6; e.slowAmt = Math.max(e.slowAmt, b.slow); }
+      if (b.burn && !e.dead) { e.burnDmg = Math.max(e.burn > 0 ? e.burnDmg : 0, weaponDamage(b.def, b.tier) * b.burn); e.burn = 2; }
       if (b.chain) chainFrom(e, b);
       sparks(b.x, b.y, b.color, 3);
       if (b.pierce-- <= 0) { b.dead = true; break; }
@@ -1075,8 +1134,39 @@ function placeTurret() {
   });
 }
 
+/* 回复塔：玩家站在绿圈里每 2 秒回血，回复量随工程学提升 */
+export const HEAL_R = 130;
+function placeHealer() {
+  const p = W.player, a = rand(0, TAU), dd = rand(60, 120);
+  W.healers.push({ x: clamp(p.x + Math.cos(a) * dd, 50, ARENA.w - 50), y: clamp(p.y + Math.sin(a) * dd, 50, ARENA.h - 50), cd: 2, t: 0, pulse: 0, active: false });
+}
+export function healerAmount() { return 2 + Math.floor(Math.max(0, run.stats.engineering) * 0.3); }
+
 function updateStructures(dt) {
   const p = W.player, sp = run.special;
+  updateVortices(dt);
+  for (const h of W.healers) {
+    h.t += dt; h.pulse = Math.max(0, h.pulse - dt);
+    h.active = d2(h.x, h.y, p.x, p.y) < HEAL_R * HEAL_R;
+    if (!h.active) { h.cd = 2; continue; }
+    h.cd -= dt;
+    if (h.cd <= 0) {
+      h.cd = 2;
+      if (p.hp < run.stats.maxHp) { heal(healerAmount()); h.pulse = 0.5; }
+    }
+  }
+  if (sp.freeze) {                // 时停怀表
+    W.freezeT -= dt;
+    if (W.freezeT <= 0) {
+      W.freezeT = 12;
+      for (const e of W.enemies) {
+        if (e.dead) continue;
+        e.slow = 1.5; e.slowAmt = e.d.boss ? Math.max(e.slowAmt, 0.5) : 1;
+      }
+      W.rings.push({ x: p.x, y: p.y, r: 20, maxR: 520, life: 0.6, max: 0.6, color: '#9be7ff', width: 6 });
+      Sfx.play('shield', 0);
+    }
+  }
   for (const t of W.turrets) {
     t.cd -= dt; t.t += dt;
     t.recoil = Math.max(0, t.recoil - dt * 6);
