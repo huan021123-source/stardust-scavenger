@@ -362,6 +362,14 @@ function shade(r, ang) {
   ctx.fillStyle = gr; ctx.fill();
 }
 
+/* 轮廓高光：光源在世界左上方，在身体左上边缘描一道亮边（ang 为当前局部坐标的旋转角） */
+function rim(rx, ry, ang, w = 1.6) {
+  if (G.fxLevel) return;
+  const a = -2.36 - ang;
+  ctx.strokeStyle = 'rgba(255,240,220,0.32)'; ctx.lineWidth = w;
+  ctx.beginPath(); ctx.ellipse(0, 0, rx * 0.9, ry * 0.9, 0, a - 0.75, a + 0.75); ctx.stroke();
+}
+
 function drawEnemy(e) {
   const d = e.d;
   const grow = e.spawnT > 0 ? 1 - (e.spawnT / 0.25) * 0.7 : 1;
@@ -430,11 +438,23 @@ function drawBug(e, r, col, dark) {
       ctx.stroke();
     }
   }
+  ctx.fillStyle = dark;                                    // 后腹
+  ctx.beginPath(); ell(ctx, -r * 0.55, 0, r * 0.75, r * 0.62); ctx.fill();
+  ctx.strokeStyle = dark; ctx.lineWidth = Math.max(1, r * 0.1);   // 触角
+  for (const s of [-1, 1]) {
+    ctx.beginPath(); ctx.moveTo(r * 0.75, s * r * 0.25);
+    ctx.quadraticCurveTo(r * 1.25, s * (r * 0.35 + wig * r * 0.3), r * 1.45, s * r * 0.75); ctx.stroke();
+  }
   ctx.fillStyle = col; circ(ctx, 0, 0, r); ctx.fill();
   shade(r, e.face);
   ctx.lineWidth = 1.6; ctx.strokeStyle = dark; ctx.stroke();
+  rim(r, r, e.face);
   ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 1.2;      // 甲壳分节
-  ctx.beginPath(); ctx.arc(-r * 0.9, 0, r * 0.9, -0.9, 0.9); ctx.stroke();
+  ctx.beginPath(); ctx.arc(-r * 0.9, 0, r * 0.9, -0.9, 0.9); ctx.moveTo(-r * 0.15, -r * 0.95); ctx.lineTo(-r * 0.15, r * 0.95); ctx.stroke();
+  ctx.fillStyle = dark;                                    // 口器
+  for (const s of [-1, 1]) {
+    ctx.beginPath(); ctx.moveTo(r * 0.85, s * r * 0.12); ctx.quadraticCurveTo(r * 1.25, s * r * 0.3, r * 1.15, s * r * 0.02); ctx.lineTo(r * 0.95, s * r * 0.3); ctx.closePath(); ctx.fill();
+  }
   eyesLocal(r * 0.5, r * 0.3, r * 0.24, '#ffd54a');
 }
 
@@ -501,6 +521,10 @@ function drawBomber(e, r, col, dark) {
   circ(ctx, 0, 0, r * s); ctx.fill();
   shade(r * s, e.face);
   ctx.lineWidth = 1.6; ctx.strokeStyle = dark; ctx.stroke();
+  rim(r * s, r * s, e.face);
+  const core = fuse ? 0.9 : 0.35 + 0.25 * Math.sin(e.t * 5);              // 体内的发光核心
+  ctx.globalAlpha = core * 0.45; ctx.fillStyle = '#ffb347'; circ(ctx, -r * 0.1, 0, r * 0.55); ctx.fill();
+  ctx.globalAlpha = 1;
   ctx.strokeStyle = '#ffd166'; ctx.globalAlpha = 0.75; ctx.lineWidth = 1.5;   // 发光的裂纹
   ctx.beginPath(); ctx.moveTo(-r * 0.5, -r * 0.2); ctx.lineTo(-r * 0.1, r * 0.1); ctx.lineTo(r * 0.2, -r * 0.3); ctx.moveTo(-r * 0.2, r * 0.5); ctx.lineTo(r * 0.1, r * 0.15); ctx.stroke();
   ctx.globalAlpha = 1;
@@ -524,6 +548,7 @@ function drawSniper(e, r, col, dark) {
   ctx.beginPath(); ell(ctx, 0, 0, r * 1.1, r * 0.75); ctx.fill();
   shade(r, dir);
   ctx.lineWidth = 1.6; ctx.strokeStyle = dark; ctx.stroke();
+  rim(r * 1.1, r * 0.75, dir);
   ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 1.2;
   ctx.beginPath(); ctx.moveTo(-r * 0.3, -r * 0.6); ctx.lineTo(-r * 0.3, r * 0.6); ctx.stroke();
   ctx.fillStyle = aiming ? '#ff3d3d' : '#ff8a8a';
@@ -541,6 +566,7 @@ function drawBurrower(e, r, col, dark) {
   ctx.beginPath(); ell(ctx, 0, 0, r * 1.05, r * 0.9); ctx.fill();
   shade(r, e.face);
   ctx.lineWidth = 1.8; ctx.strokeStyle = dark; ctx.stroke();
+  rim(r * 1.05, r * 0.9, e.face);
   ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 1.4;
   for (const x of [-0.5, -0.15, 0.2]) { ctx.beginPath(); ctx.arc(r * x - r * 0.6, 0, r * 0.75, -0.75, 0.75); ctx.stroke(); }
   eyesLocal(r * 0.55, r * 0.3, r * 0.16, '#ff8a3d');
@@ -552,6 +578,8 @@ function drawDarter(e, r, col, dark) {
   const fl = Math.sin(e.t * 45) * 0.35;
   ctx.fillStyle = 'rgba(200,220,255,0.22)';
   for (const s of [-1, 1]) { ctx.beginPath(); ell(ctx, -r * 0.2, s * r * 0.75, r * 0.75, r * 0.3, s * (0.5 + fl)); ctx.fill(); }
+  ctx.fillStyle = dark;                                    // 尾刺
+  ctx.beginPath(); ctx.moveTo(-r * 0.8, -r * 0.2); ctx.lineTo(-r * 1.65, 0); ctx.lineTo(-r * 0.8, r * 0.2); ctx.closePath(); ctx.fill();
   ctx.fillStyle = col;
   ctx.beginPath();
   ctx.moveTo(r * 1.5, 0);
@@ -573,6 +601,11 @@ function drawSpitter(e, r, col, dark) {
   ctx.fillStyle = col; circ(ctx, 0, 0, r * swell); ctx.fill();
   shade(r * swell, e.face);
   ctx.lineWidth = 1.6; ctx.strokeStyle = dark; ctx.stroke();
+  rim(r * swell, r * swell, e.face);
+  ctx.globalAlpha = 0.55 + (swell - 1) * 2; ctx.fillStyle = '#c6ff4a';   // 背上的酸液囊，蓄力时变亮
+  ctx.beginPath(); ell(ctx, -r * 0.3, 0, r * 0.42 * swell, r * 0.32 * swell); ctx.fill();
+  ctx.globalAlpha = 0.5; ctx.fillStyle = '#ffffff'; circ(ctx, -r * 0.4, -r * 0.12, r * 0.08); ctx.fill();
+  ctx.globalAlpha = 1;
   ctx.fillStyle = dark; rr(ctx, r * 0.55, -r * 0.27, r * 0.75, r * 0.54, r * 0.2); ctx.fill();
   ctx.fillStyle = '#1e0a26'; circ(ctx, r * 1.28, 0, r * 0.22); ctx.fill();
   ctx.fillStyle = '#c6ff4a'; ctx.globalAlpha = e.cd < 0.45 ? 0.95 : 0.4; circ(ctx, r * 1.28, 0, r * 0.13); ctx.fill(); ctx.globalAlpha = 1;
@@ -602,8 +635,24 @@ function drawBrute(e, r, col, dark, elite) {
   ctx.beginPath(); ell(ctx, 0, 0, r * 1.05, r * 0.95); ctx.fill();
   shade(r, e.face);
   ctx.lineWidth = 2.2; ctx.strokeStyle = dark; ctx.stroke();
-  ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = Math.max(1.5, r * 0.07);
-  for (let i = -1; i <= 1; i++) { ctx.beginPath(); ctx.arc(-r * 0.15 + i * r * 0.38, 0, r * 0.75, -0.9, 0.9); ctx.stroke(); }
+  rim(r * 1.05, r * 0.95, e.face, 2);
+  for (let i = -1; i <= 1; i++) {                          // 背甲板：暗缝 + 亮边
+    const x = -r * 0.15 + i * r * 0.38;
+    ctx.strokeStyle = 'rgba(0,0,0,0.32)'; ctx.lineWidth = Math.max(1.5, r * 0.07);
+    ctx.beginPath(); ctx.arc(x, 0, r * 0.75, -0.9, 0.9); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = Math.max(1, r * 0.04);
+    ctx.beginPath(); ctx.arc(x - r * 0.06, 0, r * 0.75, -0.7, 0.2); ctx.stroke();
+  }
+  if (elite) {                                             // 精英：一对弯角 + 背上的发光核
+    ctx.fillStyle = '#e8d9b0';
+    for (const s of [-1, 1]) {
+      ctx.beginPath(); ctx.moveTo(r * 0.95, s * r * 0.25); ctx.quadraticCurveTo(r * 1.45, s * r * 0.55, r * 1.5, s * r * 0.15);
+      ctx.quadraticCurveTo(r * 1.25, s * r * 0.35, r * 0.95, s * r * 0.05); ctx.closePath(); ctx.fill();
+    }
+    const gp = 0.5 + 0.3 * Math.sin(e.t * 5);
+    ctx.globalAlpha = gp * 0.5; ctx.fillStyle = '#ff5252'; circ(ctx, -r * 0.2, 0, r * 0.3); ctx.fill();
+    ctx.globalAlpha = gp; circ(ctx, -r * 0.2, 0, r * 0.13); ctx.fill(); ctx.globalAlpha = 1;
+  }
   ctx.fillStyle = dark; circ(ctx, r * 0.85, 0, r * 0.42); ctx.fill();
   eyesLocal(r * 0.98, r * 0.17, r * 0.13, elite ? '#ff3d3d' : '#ffb300');
 }
@@ -622,10 +671,20 @@ function drawCharger(e, r, col, dark) {
   ctx.rotate(dir);
   ctx.fillStyle = dark;
   for (let i = 0; i < 3; i++) { circ(ctx, -r * 0.55 + i * r * 0.1, (i - 1) * r * 0.5, r * 0.28); ctx.fill(); }
+  ctx.fillStyle = dark;                                    // 背脊骨刺
+  for (let i = 0; i < 4; i++) {
+    const x = -r * 0.85 + i * r * 0.42;
+    ctx.beginPath();
+    for (const sd of [-1, 1]) { ctx.moveTo(x - r * 0.14, sd * r * 0.55); ctx.lineTo(x - r * 0.05, sd * r * 1.0); ctx.lineTo(x + r * 0.1, sd * r * 0.55); }
+    ctx.fill();
+  }
   ctx.fillStyle = col;
   ctx.beginPath(); ell(ctx, 0, 0, r * 1.15, r * 0.85); ctx.fill();
   shade(r, dir);
   ctx.lineWidth = 1.8; ctx.strokeStyle = dark; ctx.stroke();
+  rim(r * 1.15, r * 0.85, dir);
+  ctx.strokeStyle = 'rgba(0,0,0,0.28)'; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.moveTo(-r * 0.9, 0); ctx.lineTo(r * 0.3, 0); ctx.stroke();
   ctx.fillStyle = '#d8cfc4';
   ctx.beginPath(); ctx.moveTo(r * 0.9, -r * 0.28); ctx.lineTo(r * 1.8, 0); ctx.lineTo(r * 0.9, r * 0.28); ctx.closePath(); ctx.fill();
   ctx.strokeStyle = dark; ctx.lineWidth = 1.2; ctx.stroke();
@@ -634,6 +693,13 @@ function drawCharger(e, r, col, dark) {
 
 function drawSplitter(e, r, col, dark) {
   const pulse = 1 + Math.sin(e.t * 5) * 0.05;
+  ctx.strokeStyle = col; ctx.lineWidth = Math.max(1, r * 0.07); ctx.globalAlpha = 0.7;   // 摆动的纤毛
+  ctx.beginPath();
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * TAU + Math.sin(e.t * 6 + i) * 0.12;
+    ctx.moveTo(Math.cos(a) * r * 0.95, Math.sin(a) * r * 0.95); ctx.lineTo(Math.cos(a) * r * 1.28, Math.sin(a) * r * 1.28);
+  }
+  ctx.stroke(); ctx.globalAlpha = 1;
   ctx.globalAlpha = 0.85;
   ctx.fillStyle = col; circ(ctx, 0, 0, r * pulse); ctx.fill();
   ctx.globalAlpha = 1;
@@ -653,10 +719,19 @@ function drawSplitter(e, r, col, dark) {
 function drawHive(e, r, col, dark) {
   const pulse = 1 + Math.sin(e.t * 3) * 0.04;
   ctx.scale(pulse, pulse);
+  ctx.strokeStyle = dark; ctx.lineWidth = Math.max(2, r * 0.12); ctx.lineCap = 'round';   // 扎进地面的根须
+  ctx.beginPath();
+  for (let i = 0; i < 7; i++) {
+    const a = i / 7 * TAU + 0.4, k = 1.25 + (i % 3) * 0.12;
+    ctx.moveTo(Math.cos(a) * r * 0.8, Math.sin(a) * r * 0.8);
+    ctx.quadraticCurveTo(Math.cos(a + 0.25) * r * 1.1, Math.sin(a + 0.25) * r * 1.1, Math.cos(a + 0.1) * r * k, Math.sin(a + 0.1) * r * k);
+  }
+  ctx.stroke();
   ctx.fillStyle = dark; circ(ctx, 0, r * 0.15, r * 1.05); ctx.fill();
   ctx.fillStyle = col; circ(ctx, 0, 0, r); ctx.fill();
   shade(r, 0);
   ctx.lineWidth = 2.2; ctx.strokeStyle = dark; ctx.stroke();
+  rim(r, r, 0, 2);
   const glow = e.cd < 0.8 ? 0.5 + 0.5 * Math.sin(e.t * 20) : 0.15;
   const holes = [[-0.4, -0.3], [0.35, -0.35], [0, 0.25], [-0.45, 0.4], [0.5, 0.35]];
   for (const h of holes) {
@@ -701,61 +776,179 @@ function drawQueen(e, r, col, dark) {
   for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(r * 1.1, s * r * 0.15); ctx.quadraticCurveTo(r * 1.45, s * r * 0.4, r * 1.35, s * r * 0.05); ctx.stroke(); }
 }
 
-/* ---------------- 玩家外观（选角界面也复用） ---------------- */
+/* ---------------- 玩家外观（选角界面也复用） ----------------
+ * 每个角色 = 机身轮廓 + 腿型 + 整体比例 + 专属配件，缩小到选角格子里也能靠轮廓认出来
+ *   机身：box 方箱 / barrel 圆桶 / dome 钟罩 / tall 瘦高 / orb 球形 / crystal 晶体 / heavy 倒梯形宽肩 / hex 六边 / stove 炉体
+ *   腿型：legs 双腿 / tracks 履带 / hover 悬浮 / digi 细长腿 / stubby 短粗脚
+ */
+const BUILD = {
+  rivet:    ['box', 'legs', 1, 1],          canister: ['barrel', 'tracks', 1.12, 0.96],
+  cyclops:  ['tall', 'digi', 0.92, 1.06],   spark:    ['orb', 'hover', 0.92, 0.92],
+  magnet:   ['dome', 'legs', 1.04, 1],      cog:      ['box', 'stubby', 1.02, 0.98],
+  furnace:  ['stove', 'stubby', 1.08, 1],   medic:    ['dome', 'hover', 0.96, 1],
+  dice:     ['box', 'stubby', 0.98, 0.98],  twin:     ['tall', 'legs', 1, 1],
+  bastion:  ['heavy', 'tracks', 1.15, 1],   shade:    ['tall', 'hover', 0.9, 1.05],
+  miner:    ['barrel', 'stubby', 1.12, 0.9], hawk:    ['tall', 'digi', 0.86, 1.12],
+  brawler:  ['heavy', 'legs', 1.14, 1],     mechanic: ['box', 'tracks', 1.04, 1],
+  batwing:  ['orb', 'hover', 0.9, 0.95],    gunner:   ['heavy', 'tracks', 1.1, 0.98],
+  quantum:  ['orb', 'hover', 0.85, 0.9],    thorn:    ['hex', 'stubby', 1.05, 1],
+  broker:   ['dome', 'legs', 1, 1.02],      desperado: ['heavy', 'legs', 1.05, 1.02],
+  hivebot:  ['hex', 'hover', 1, 0.95],      glass:    ['crystal', 'hover', 0.92, 1.08],
+};
+const NO_ANTENNA = new Set(['miner', 'broker', 'shade', 'medic']);
+/* 机身路径；返回机身顶部 y（天线从这里长出来）和面罩半宽 */
+function bodyPath(g, shape) {
+  g.beginPath();
+  switch (shape) {
+    case 'barrel': rr(g, -17, -16, 34, 29, 13); return [-16, 13];
+    case 'tall': rr(g, -14, -19, 28, 32, 7); return [-19, 11.5];
+    case 'orb': ell(g, 0, -1.5, 18, 16.5); return [-18, 13];
+    case 'crystal':
+      g.moveTo(0, -21); g.lineTo(16, -9); g.lineTo(15, 8); g.lineTo(0, 15); g.lineTo(-15, 8); g.lineTo(-16, -9); g.closePath();
+      return [-21, 11];
+    case 'heavy':
+      g.moveTo(-17, -16); g.lineTo(17, -16); g.quadraticCurveTo(21, -16, 20, -11); g.lineTo(14, 10);
+      g.quadraticCurveTo(13, 13, 10, 13); g.lineTo(-10, 13); g.quadraticCurveTo(-13, 13, -14, 10);
+      g.lineTo(-20, -11); g.quadraticCurveTo(-21, -16, -17, -16); g.closePath();
+      return [-16, 13];
+    case 'dome':
+      g.moveTo(-17, 9); g.lineTo(-17, -3); g.bezierCurveTo(-17, -22, 17, -22, 17, -3); g.lineTo(17, 9);
+      g.quadraticCurveTo(17, 13, 13, 13); g.lineTo(-13, 13); g.quadraticCurveTo(-17, 13, -17, 9); g.closePath();
+      return [-17, 12.5];
+    case 'hex':
+      for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; const x = Math.cos(a) * 19, y = Math.sin(a) * 16.5 - 1.5; if (i) g.lineTo(x, y); else g.moveTo(x, y); }
+      g.closePath();
+      return [-16, 12];
+    case 'stove': rr(g, -17, -16, 34, 29, 4); return [-16, 13];
+    default: rr(g, -17, -16, 34, 29, 9); return [-16, 13];
+  }
+}
+function drawLegs(g, type, ch, moving, walk, t, baseA) {
+  const l = moving ? Math.sin(walk) * 3.5 : 0;
+  const legGr = g.createLinearGradient(0, 4, 0, 20);
+  legGr.addColorStop(0, '#4a4260'); legGr.addColorStop(1, '#1c1730');
+  switch (type) {
+    case 'tracks': {                                   // 履带：转动的履带齿
+      g.fillStyle = '#1c1730'; rr(g, -19, 6, 38, 12, 6); g.fill();
+      g.strokeStyle = '#4a4260'; g.lineWidth = 1.5; g.stroke();
+      g.fillStyle = '#5a5272';
+      const off = moving ? (walk * 2) % 6 : 0;
+      for (let x = -17 + off; x < 17; x += 6) g.fillRect(x, 7.5, 2.2, 2.2), g.fillRect(x, 14.3, 2.2, 2.2);
+      g.fillStyle = '#2e2742';
+      for (const x of [-12, 0, 12]) { circ(g, x, 12, 3.2); g.fill(); }
+      break;
+    }
+    case 'hover': {                                    // 悬浮：底部喷口光晕
+      const p = 0.55 + Math.sin(t * 9) * 0.2;
+      g.globalAlpha = baseA * 0.35 * p; g.fillStyle = ch.accent;
+      g.beginPath(); ell(g, 0, 15, 12, 5); g.fill();
+      g.globalAlpha = baseA * 0.8 * p;
+      g.beginPath(); ell(g, 0, 14, 6, 2.5); g.fill();
+      g.globalAlpha = baseA;
+      g.fillStyle = '#2a2440'; rr(g, -8, 9, 16, 6, 3); g.fill();
+      break;
+    }
+    case 'digi': {                                     // 细长反关节腿
+      g.strokeStyle = '#2a2440'; g.lineWidth = 3.5; g.lineCap = 'round';
+      for (const sd of [-1, 1]) {
+        const sw = sd * l;
+        g.beginPath(); g.moveTo(sd * 6, 6); g.lineTo(sd * 10 + sw * 0.3, 12); g.lineTo(sd * 6 + sw, 19); g.stroke();
+      }
+      g.fillStyle = '#4a4260';
+      for (const sd of [-1, 1]) { rr(g, sd * 6 + sd * l - 4, 18, 8, 3, 1.5); g.fill(); }
+      break;
+    }
+    case 'stubby': {                                   // 短粗脚
+      g.fillStyle = legGr;
+      g.beginPath(); ell(g, -9, 13 - Math.max(0, l) * 0.6, 7.5, 4.5); g.fill();
+      g.beginPath(); ell(g, 9, 13 - Math.max(0, -l) * 0.6, 7.5, 4.5); g.fill();
+      break;
+    }
+    default:
+      g.fillStyle = legGr;
+      rr(g, -11, 6 - Math.max(0, l), 8, 10, 2.5); g.fill();
+      rr(g, 3, 6 - Math.max(0, -l), 8, 10, 2.5); g.fill();
+  }
+}
+
 export function drawRobot(g, ch, o) {
   const baseA = g.globalAlpha;
   const face = o.face || 1, walk = o.walkT || 0, moving = !!o.moving, t = o.t || 0;
-  const bob = moving ? Math.abs(Math.sin(walk)) * 3 : Math.sin(t * 3);
-  g.fillStyle = 'rgba(0,0,0,0.3)';
-  g.beginPath(); ell(g, 0, 16, 16, 5.5); g.fill();
-  const l = moving ? Math.sin(walk) * 3.5 : 0;
-  // 腿：金属关节
-  const legGr = g.createLinearGradient(0, 4, 0, 18);
-  legGr.addColorStop(0, '#4a4260'); legGr.addColorStop(1, '#1c1730');
-  g.fillStyle = legGr;
-  rr(g, -11, 6 - Math.max(0, l), 8, 10, 2.5); g.fill();
-  rr(g, 3, 6 - Math.max(0, -l), 8, 10, 2.5); g.fill();
+  const [shape, legs, sx, sy] = BUILD[ch.id] || BUILD.rivet;
+  const hover = legs === 'hover', tracks = legs === 'tracks';
+  const bob = hover ? 2 + Math.sin(t * 3) * 2.5 : tracks ? (moving ? Math.sin(walk * 2) * 0.6 : 0) : moving ? Math.abs(Math.sin(walk)) * 3 : Math.sin(t * 3);
+  g.fillStyle = hover ? 'rgba(0,0,0,0.2)' : 'rgba(0,0,0,0.3)';
+  g.beginPath(); ell(g, 0, tracks ? 18 : 16, hover ? 12 : tracks ? 19 : 16, hover ? 4 : 5.5); g.fill();
   g.save();
+  g.scale(sx, sy);
+  drawLegs(g, legs, ch, moving, walk, t, baseA);
   g.translate(0, -bob);
+  const [top, vh] = bodyPath(g, shape);
   // 天线
-  g.strokeStyle = '#2a2440'; g.lineWidth = 2; g.lineCap = 'round';
-  g.beginPath(); g.moveTo(0, -15); g.lineTo(-face * 4, -26); g.stroke();
-  g.globalAlpha = baseA * 0.35; g.fillStyle = ch.accent; circ(g, -face * 4, -27, 6); g.fill(); g.globalAlpha = baseA;
-  g.fillStyle = ch.accent; circ(g, -face * 4, -27, 2.8 + Math.sin(t * 6) * 0.5); g.fill();
-  // 机身：底色 + 上亮下暗的金属渐变 + 分板缝
-  g.fillStyle = o.hurt ? '#ff8a80' : ch.color;
-  rr(g, -17, -16, 34, 29, 9); g.fill();
-  const bodyGr = g.createLinearGradient(-17, -16, 10, 14);
+  if (!NO_ANTENNA.has(ch.id)) {
+    g.strokeStyle = '#2a2440'; g.lineWidth = 2; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(0, top + 1); g.lineTo(-face * 4, top - 10); g.stroke();
+    g.globalAlpha = baseA * 0.35; g.fillStyle = ch.accent; circ(g, -face * 4, top - 11, 6); g.fill(); g.globalAlpha = baseA;
+    g.fillStyle = ch.accent; circ(g, -face * 4, top - 11, 2.8 + Math.sin(t * 6) * 0.5); g.fill();
+  }
+  // 机身：底色 + 上亮下暗的金属渐变
+  bodyPath(g, shape);
+  g.fillStyle = o.hurt ? '#ff8a80' : ch.color; g.fill();
+  const bodyGr = g.createLinearGradient(-17, -18, 10, 14);
   bodyGr.addColorStop(0, 'rgba(255,255,255,0.32)');
   bodyGr.addColorStop(0.45, 'rgba(255,255,255,0.02)');
   bodyGr.addColorStop(1, 'rgba(0,0,0,0.42)');
   g.fillStyle = bodyGr; g.fill();
-  g.lineWidth = 1.8; g.strokeStyle = '#141024'; g.stroke();
+  g.lineWidth = 1.8; g.strokeStyle = '#141024'; g.lineJoin = 'round'; g.stroke();
+  // 分板缝 / 铆钉 / 造型细节
   g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 1;
-  g.beginPath(); g.moveTo(-15, 4.5); g.lineTo(15, 4.5); g.moveTo(-9, 4.5); g.lineTo(-9, 12); g.moveTo(9, 4.5); g.lineTo(9, 12); g.stroke();
-  g.fillStyle = 'rgba(255,255,255,0.45)';
-  for (const [rx, ry] of [[-14, -13], [14, -13], [-14, 10], [14, 10]]) { circ(g, rx, ry, 0.9); g.fill(); }
+  if (shape === 'box' || shape === 'tall' || shape === 'stove') {
+    const w = shape === 'tall' ? 12 : 15;
+    g.beginPath(); g.moveTo(-w, 4.5); g.lineTo(w, 4.5); g.moveTo(-w * 0.6, 4.5); g.lineTo(-w * 0.6, 11); g.moveTo(w * 0.6, 4.5); g.lineTo(w * 0.6, 11); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,0.45)';
+    for (const [rx, ry] of [[-w + 1, top + 3], [w - 1, top + 3], [-w + 1, 10], [w - 1, 10]]) { circ(g, rx, ry, 0.9); g.fill(); }
+  } else if (shape === 'barrel') {                    // 桶箍
+    g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(-16, 5); g.lineTo(16, 5); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,0.18)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(-16, 7); g.lineTo(16, 7); g.stroke();
+  } else if (shape === 'heavy') {                     // 肩甲分缝
+    g.beginPath(); g.moveTo(-17, -9); g.lineTo(-12, -9); g.moveTo(17, -9); g.lineTo(12, -9); g.moveTo(-10, 5); g.lineTo(10, 5); g.stroke();
+  } else if (shape === 'crystal') {                   // 晶面
+    g.strokeStyle = 'rgba(255,255,255,0.3)';
+    g.beginPath(); g.moveTo(0, -21); g.lineTo(0, 15); g.moveTo(-16, -9); g.lineTo(0, 3); g.lineTo(16, -9); g.stroke();
+  } else if (shape === 'hex') {
+    g.beginPath(); g.moveTo(-9.5, 12.5); g.lineTo(-9.5, 4.5); g.lineTo(9.5, 4.5); g.lineTo(9.5, 12.5); g.stroke();
+  } else if (shape === 'orb') {                       // 赤道环
+    g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 1.4;
+    g.beginPath(); g.ellipse(0, 4, 17, 4, 0, 0, Math.PI); g.stroke();
+  }
+  if (shape === 'stove') {                            // 炉体格栅
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    for (let i = 0; i < 4; i++) g.fillRect(-9 + i * 5, 6.5, 2.5, 5);
+  }
   // 面罩：深色玻璃 + 反光条
-  const visorGr = g.createLinearGradient(0, -11, 0, 2);
+  const vy = shape === 'tall' ? -13 : shape === 'crystal' ? -12 : -11;
+  const visorGr = g.createLinearGradient(0, vy, 0, vy + 13);
   visorGr.addColorStop(0, '#2a2342'); visorGr.addColorStop(1, '#07050f');
-  g.fillStyle = visorGr; rr(g, -13, -11, 26, 13, 4); g.fill();
+  g.fillStyle = visorGr; rr(g, -vh, vy, vh * 2, 13, shape === 'orb' || shape === 'dome' ? 6 : 4); g.fill();
   g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 1; g.stroke();
   // 眼睛：发光的 LED 条
-  const ex = face * 2.5;
+  const ex = face * 2.5, ey = vy + 6.5;
   g.fillStyle = ch.accent;
   g.globalAlpha = baseA * 0.3;
-  if (ch.eye === 'one') { circ(g, ex, -4.5, 6.5); g.fill(); }
-  else { rr(g, ex - 9.5, -8, 9, 7, 3); g.fill(); rr(g, ex + 0.5, -8, 9, 7, 3); g.fill(); }
+  if (ch.eye === 'one') { circ(g, ex, ey, 6.5); g.fill(); }
+  else { rr(g, ex - 9.5, ey - 3.5, 9, 7, 3); g.fill(); rr(g, ex + 0.5, ey - 3.5, 9, 7, 3); g.fill(); }
   g.globalAlpha = baseA;
   if (ch.eye === 'one') {
-    circ(g, ex, -4.5, 3.6); g.fill();
-    g.fillStyle = '#ffffff'; circ(g, ex + 1, -5.5, 1.1); g.fill();
+    circ(g, ex, ey, 3.6); g.fill();
+    g.fillStyle = '#ffffff'; circ(g, ex + 1, ey - 1, 1.1); g.fill();
   } else {
-    rr(g, ex - 8, -6, 6, 3, 1.5); g.fill();
-    rr(g, ex + 2, -6, 6, 3, 1.5); g.fill();
+    rr(g, ex - 8, ey - 1.5, 6, 3, 1.5); g.fill();
+    rr(g, ex + 2, ey - 1.5, 6, 3, 1.5); g.fill();
   }
   g.fillStyle = 'rgba(255,255,255,0.1)';
-  g.beginPath(); g.moveTo(-11, -10); g.lineTo(-4, -10); g.lineTo(-9, 1); g.lineTo(-12, 1); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(-vh + 2, vy + 1); g.lineTo(-vh + 9, vy + 1); g.lineTo(-vh + 4, vy + 12); g.lineTo(-vh + 1, vy + 12); g.closePath(); g.fill();
   switch (ch.id) {
     case 'rivet':
       g.fillStyle = '#e0e0e0';
@@ -767,7 +960,7 @@ export function drawRobot(g, ch, o) {
       g.fillStyle = '#6b7b86'; rr(g, -21, -6, 5, 14, 2); g.fill(); rr(g, 16, -6, 5, 14, 2); g.fill();
       break;
     case 'cyclops':
-      g.strokeStyle = ch.accent; g.lineWidth = 1.5; circ(g, ex, -4.5, 6.8); g.stroke();
+      g.strokeStyle = ch.accent; g.lineWidth = 1.5; circ(g, ex, ey, 6.8); g.stroke();
       break;
     case 'spark':
       g.fillStyle = ch.accent;
@@ -806,10 +999,10 @@ export function drawRobot(g, ch, o) {
       for (const [dx, dy] of [[12, 3], [17, 8], [14.5, 5.5]]) { circ(g, dx, dy, 1.1); g.fill(); }
       break;
     case 'twin':                                    // 双色半身 + 两根天线
-      g.globalAlpha = baseA * 0.35; g.fillStyle = ch.accent; rr(g, 0, -16, 17, 29, 8); g.fill(); g.globalAlpha = baseA;
+      g.globalAlpha = baseA * 0.35; g.fillStyle = ch.accent; g.save(); bodyPath(g, 'tall'); g.clip(); g.fillRect(0, -20, 15, 34); g.restore(); g.globalAlpha = baseA;
       g.strokeStyle = '#1b1430'; g.lineWidth = 2.5;
-      g.beginPath(); g.moveTo(8, -15); g.lineTo(10, -24); g.stroke();
-      g.fillStyle = ch.accent; circ(g, 10, -25, 3); g.fill();
+      g.beginPath(); g.moveTo(8, -18); g.lineTo(10, -27); g.stroke();
+      g.fillStyle = ch.accent; circ(g, 10, -28, 3); g.fill();
       break;
     case 'bastion':                                 // 厚重肩甲 + 胸前护板
       g.fillStyle = '#5d4037';
@@ -834,7 +1027,7 @@ export function drawRobot(g, ch, o) {
       g.beginPath(); g.moveTo(-17, -10); g.lineTo(-26, -20); g.lineTo(-17, -2); g.closePath(); g.fill();
       g.beginPath(); g.moveTo(17, -10); g.lineTo(26, -20); g.lineTo(17, -2); g.closePath(); g.fill();
       g.strokeStyle = ch.accent; g.lineWidth = 1.2;
-      g.beginPath(); g.moveTo(ex - 8, -4.5); g.lineTo(ex + 8, -4.5); g.moveTo(ex, -12); g.lineTo(ex, 3); g.stroke();
+      g.beginPath(); g.moveTo(ex - 8, ey); g.lineTo(ex + 8, ey); g.moveTo(ex, ey - 7.5); g.lineTo(ex, ey + 7.5); g.stroke();
       break;
     case 'brawler':                                 // 拳套 + 头带
       g.fillStyle = ch.accent; rr(g, -17, -15, 34, 4, 2); g.fill();
@@ -877,7 +1070,7 @@ export function drawRobot(g, ch, o) {
     }
     case 'thorn':                                   // 身上的尖刺
       g.fillStyle = ch.accent;
-      for (const [x, y, a] of [[-17, -8, Math.PI], [17, -8, 0], [-17, 6, Math.PI], [17, 6, 0], [-8, -16, -Math.PI / 2], [8, -16, -Math.PI / 2]]) {
+      for (const [x, y, a] of [[-18.5, -1.5, Math.PI], [18.5, -1.5, 0], [-9.5, -17, -2.1], [9.5, -17, -1.05], [-9.5, 14, 2.1], [9.5, 14, 1.05]]) {
         g.beginPath();
         g.moveTo(x + Math.cos(a + 1.57) * 3, y + Math.sin(a + 1.57) * 3);
         g.lineTo(x + Math.cos(a) * 7, y + Math.sin(a) * 7);
@@ -909,10 +1102,10 @@ export function drawRobot(g, ch, o) {
       break;
     case 'glass':                                   // 透明感高光 + 晶簇
       g.fillStyle = 'rgba(255,255,255,0.35)';
-      g.beginPath(); g.moveTo(-15, -14); g.lineTo(-6, -14); g.lineTo(-15, 10); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(-13, -9); g.lineTo(-5, -15); g.lineTo(-13, 6); g.closePath(); g.fill();
       g.fillStyle = ch.accent;
-      g.beginPath(); g.moveTo(-6, -15); g.lineTo(-3, -27); g.lineTo(0, -15); g.closePath(); g.fill();
-      g.beginPath(); g.moveTo(1, -15); g.lineTo(6, -23); g.lineTo(8, -15); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(-7, -15); g.lineTo(-5, -28); g.lineTo(-1, -18); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(3, -18); g.lineTo(8, -25); g.lineTo(9, -14); g.closePath(); g.fill();
       break;
   }
   g.restore();
