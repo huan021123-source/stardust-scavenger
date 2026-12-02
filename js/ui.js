@@ -10,6 +10,7 @@ import {
 import { G } from './state.js';
 import { Sfx } from './audio.js';
 import { storage } from './platform.js';
+import { setSetting } from './settings.js';
 import { shuffle, tierVal, clamp, rr } from './util.js';
 import * as core from './core.js';
 import { drawRobot } from './render.js';
@@ -134,10 +135,18 @@ function fmtStat(key, v) {
 const SCALE_NAMES = { melee: '近战', ranged: '远程', engineering: '工程' };
 
 /* 条目：{ segs: [[文字, 颜色], ...] } 单行；{ para, c } 会自动折行 */
-function weaponEntries(id, tier, full) {
+/* compare = true 用在商店商品上：额外显示"你已有的同名武器" / "买后属性变化" */
+function weaponEntries(id, tier, full, compare) {
   const d = WEAPONS[id], P = d.proj || {}, sc = d.scale || {}, E = [];
   const parts = Object.keys(sc).filter(k => sc[k]).map(k => `${SCALE_NAMES[k]}×${sc[k]}`);
   E.push({ segs: [['伤害 ', C.text], [String(Math.round(core.weaponDamage(d, tier))), C.gold], [parts.length ? ` (${d.dmg[tier]} ${parts.join(' ')})` : '', C.muted]] });
+  if (compare) {
+    const owned = G.run.weapons.filter(w => w.id === id);
+    if (owned.length) {
+      const bt = Math.max(...owned.map(w => w.tier));
+      E.push({ segs: [['已有 ', C.muted], [`${TIER_ROMAN[bt]} 级 ×${owned.length}`, TIER_COLORS[bt]], [`，伤害 ${Math.round(core.weaponDamage(d, bt))}`, C.muted]] });
+    }
+  }
   E.push({ segs: [[`间隔 ${core.weaponCooldown(d, tier).toFixed(2)}s · 射程 ${Math.round(core.weaponRange(d))}`, C.text]] });
   const cnt = tierVal(P.count, tier);
   if (cnt > 1) E.push({ segs: [[`每次发射 ${cnt} 枚`, C.soft]] });
@@ -158,9 +167,16 @@ function weaponEntries(id, tier, full) {
   if (full && d.desc) E.push({ para: d.desc, c: C.muted });
   return E;
 }
-function itemEntries(id) {
+function itemEntries(id, compare) {
   const it = ITEMS[id], E = [];
-  for (const k in it.mods) { const v = it.mods[k]; E.push({ segs: [[fmtStat(k, v), v > 0 ? C.pos : C.neg]] }); }
+  for (const k in it.mods) {
+    const v = it.mods[k], segs = [[fmtStat(k, v), v > 0 ? C.pos : C.neg]];
+    if (compare && G.run) {   // 买后属性变化：当前 → 买后
+      const cur = Math.round(G.run.stats[k] * 10) / 10, pct = STAT_BY_KEY[k].pct ? '%' : '';
+      segs.push([`  ${cur}${pct}→${Math.round((cur + v) * 10) / 10}${pct}`, C.muted]);
+    }
+    E.push({ segs });
+  }
   if (it.desc) E.push({ para: it.desc, c: C.spec });
   if (it.max) E.push({ para: `最多持有 ${it.max} 个`, c: C.muted });
   return E;
@@ -425,7 +441,9 @@ function drawMenu() {
     button('m-play', bx, y, bw, 52, '开始游戏', { kind: 'primary', size: 18 }, () => { Sfx.play('click', 0); openCharSelect(); });
     y += 62;
   }
-  button('m-help', bx, y, bw, 44, '玩法说明', {}, () => { UI.screen = 'help'; });
+  const hw = (bw - 8) / 2;
+  button('m-help', bx, y, hw, 44, '玩法说明', { size: 14 }, () => { UI.screen = 'help'; });
+  button('m-set', bx + hw + 8, y, hw, 44, '设置', { size: 14 }, () => { UI.settingsFrom = 'menu'; UI.screen = 'settings'; });
   y += 54;
   soundButtons('m', bx, y, bw);
   y += 62;
@@ -526,6 +544,62 @@ const HELP = [
   ['存档', '每次进入商店自动存档，游戏被关掉后可以在标题页继续'],
   ['回复', '每波开始时生命回满；绿色电池回血，补给箱随机给一件道具'],
 ];
+/* ---------------- 设置页 ---------------- */
+function drawSettings() {
+  overlay(0.86);
+  const l = L(), S = G.settings;
+  const pw = Math.min(l.LW, 420), px = l.cx - pw / 2;
+  let y = Math.max(l.top + 10, G.VH * 0.14);
+  text('设置', px, y + 14, 22, C.text, 'left', 900);
+  y += 44;
+  const row = (label, sub, drawCtl) => {
+    panel(px, y, pw, 56, { fill: C.panel2, r: 12 });
+    text(label, px + 16, y + (sub ? 20 : 28), 15, C.text, 'left', 700);
+    if (sub) text(sub, px + 16, y + 39, 11, C.muted, 'left', 400);
+    drawCtl(px + pw - 12, y + 10);
+    y += 64;
+  };
+  const toggle = (key, on, onTap) => (rx, ry) => button(key, rx - 84, ry, 84, 36, on ? '开' : '关', { kind: on ? 'on' : 'normal', size: 14 }, () => { onTap(); Sfx.play('click', 0); });
+  row('音效', '打击、拾取等声音', toggle('st-sfx', !Sfx.isMuted(), () => Sfx.toggle()));
+  row('背景音乐', '菜单 / 战斗 / Boss 战音乐', toggle('st-music', Sfx.isMusicOn(), () => Sfx.toggleMusic()));
+  row('震动', '受伤时手机轻微震动', toggle('st-vib', S.vibrate, () => setSetting('vibrate', !S.vibrate)));
+  row('伤害数字', '关掉后画面更干净', toggle('st-dmg', S.dmgNums, () => setSetting('dmgNums', !S.dmgNums)));
+  row('画质', S.quality === 'auto' ? '掉帧时自动降低特效' : S.quality === 'high' ? '始终开启全部特效' : '关闭光影等特效，更省电', (rx, ry) => {
+    [['auto', '自动'], ['high', '高'], ['low', '低']].forEach(([k, name], i) => {
+      button('st-q-' + k, rx - 156 + i * 54, ry, 50, 36, name, { kind: S.quality === k ? 'on' : 'normal', size: 13 }, () => { setSetting('quality', k); Sfx.play('click', 0); });
+    });
+  });
+  button('st-tut', px, y, pw, 42, '下一局重新显示新手引导', { size: 13 }, () => { setSetting('tutorialDone', false); toast('下一局开始时会再显示一次引导'); });
+  y += 54;
+  button('st-back', px, Math.max(y, l.bottom - 50), pw, 46, '返回', { kind: 'primary', size: 16 }, () => { UI.screen = UI.settingsFrom || 'menu'; });
+}
+
+/* ---------------- 新手引导：第一局第 1 波，屏幕下方依次提示 ---------------- */
+const TUT_STEPS = [
+  { text: '按住屏幕任意位置拖动来移动（电脑上用 WASD）', done: tu => tu.moved > 1.2 || tu.t > 7 },
+  { text: '武器会自动攻击射程内最近的敌人，你只管走位', done: tu => tu.t > 4.5 },
+  { text: '敌人掉落青色星屑：靠近自动吸取，既是金币也是经验', done: tu => tu.t > 5 },
+  { text: '撑到右上角的倒计时归零，这一波就过关了', done: () => false },
+];
+function drawTutorial(dt) {
+  const S = G.settings;
+  if (S.tutorialDone || G.state !== 'playing' || UI.screen || !G.run || G.run.wave !== 1 || !G.W || G.W.ending) return;
+  const tu = UI.tut || (UI.tut = { step: 0, t: 0, moved: 0 });
+  tu.t += dt;
+  if (G.W.player.moving) tu.moved += dt;
+  const st = TUT_STEPS[tu.step];
+  if (st.done(tu) && tu.step < TUT_STEPS.length - 1) { tu.step++; tu.t = 0; }
+  const l = L(), w = Math.min(l.LW, 360), x = l.cx - w / 2;
+  const lines = wrap(TUT_STEPS[tu.step].text, w - 32, 14, 600);
+  const h = lines.length * 20 + 26, y = G.VH - G.safeBottom - 150 - h;
+  const g = G.ctx;
+  g.globalAlpha = 0.92;
+  panel(x, y, w, h, { fill: 'rgba(20,14,36,0.95)', stroke: C.accent, lw: 1.5, r: 12 });
+  g.globalAlpha = 1;
+  lines.forEach((s, i) => text(s, l.cx, y + 23 + i * 20, 14, C.text, 'center', 600));
+  text(`新手引导 ${tu.step + 1}/${TUT_STEPS.length}`, x + w - 10, y - 9, 11, C.accent, 'right', 700);
+}
+
 function drawHelp() {
   overlay(0.82);
   const l = L();
@@ -592,7 +666,7 @@ function drawOffer(o, i, x, y, w, h) {
   let ly = y + 50;
   const note = offerNote(o);
   if (note) { chip(note.s, x + 8, ly, note.c); ly += 21; }
-  const lines = layoutEntries(isW ? weaponEntries(o.id, o.tier, false) : itemEntries(o.id), w - 16, 12);
+  const lines = layoutEntries(isW ? weaponEntries(o.id, o.tier, false, true) : itemEntries(o.id, true), w - 16, 12);
   const maxL = Math.max(0, Math.floor((y + h - 44 - ly) / 16));
   for (let k = 0; k < Math.min(maxL, lines.length); k++) {
     const more = k === maxL - 1 && lines.length > maxL;
@@ -727,7 +801,12 @@ function drawPause() {
   const bw = Math.min(300, l.LW), bx = l.cx - bw / 2;
   let by = btnTop;
   button('p-resume', bx, by, bw, 44, '继续游戏', { kind: 'primary', size: 16 }, () => core.resumeGame()); by += 52;
-  button('p-stats', bx, by, bw, 44, '查看属性', {}, () => { UI.modal = { type: 'stats' }; UI.statSel = null; }); by += 52;
+  {
+    const hw = (bw - 8) / 2;
+    button('p-stats', bx, by, hw, 44, '查看属性', { size: 14 }, () => { UI.modal = { type: 'stats' }; UI.statSel = null; });
+    button('p-set', bx + hw + 8, by, hw, 44, '设置', { size: 14 }, () => { UI.settingsFrom = 'pause'; UI.screen = 'settings'; });
+    by += 52;
+  }
   soundButtons('p', bx, by, bw); by += 52;
   button('p-restart', bx, by, bw, 44, '重新开始', {}, () => confirmBox('确定重新开始吗？本局进度会丢失。', restartRun)); by += 52;
   button('p-quit', bx, by, bw, 44, '返回标题', { kind: 'danger' }, () => confirmBox('确定返回标题吗？本局进度会丢失。', toMenu));
@@ -792,7 +871,7 @@ function drawDetailModal(m, l) {
     const o = run.shop[m.i];
     if (!o || o.sold) { closeModal(); return; }
     isW = o.kind === 'weapon'; id = o.id; tier = o.tier;
-    entries = isW ? weaponEntries(id, tier, true) : itemEntries(id);
+    entries = isW ? weaponEntries(id, tier, true, true) : itemEntries(id, true);
     btns.push({ key: 'md-buy', label: '购买', price: o.price, kind: 'primary', dim: run.stardust < o.price, tap: () => { if (buy(m.i)) closeModal(); } });
     btns.push({ key: 'md-lock', label: o.locked ? '已锁定' : '锁定', icon: o.locked ? 'ui:lock' : 'ui:unlock', tap: () => toggleLock(m.i) });
   } else {
@@ -939,6 +1018,8 @@ export function drawUI(dt, t) {
   else if (s === 'shop') drawShop();
   else if (s === 'pause') drawPause();
   else if (s === 'end') drawEnd();
+  else if (s === 'settings') drawSettings();
+  drawTutorial(dt);
   if (UI.modal) drawModal();
   drawToast(dt);
 }
@@ -947,10 +1028,14 @@ export function initUI() {
   const r = Records.load();
   if (r.lastChar && CHARACTERS.some(c => c.id === r.lastChar)) UI.selChar = r.lastChar;
   if (r.lastDiff && DIFFICULTIES[r.lastDiff]) UI.selDiff = r.lastDiff;
-  G.hooks.waveStart = () => { UI.screen = null; UI.modal = null; UI.toast = null; };
+  G.hooks.waveStart = () => { UI.screen = null; UI.modal = null; UI.toast = null; UI.tut = null; };
   G.hooks.afterWave = () => {
     const fresh = Records.progress();
     if (G.run.pendingLevels > 0) showLevelUp(); else showShop();
+    if (!G.settings.tutorialDone) {   // 新手引导最后一步：商店提示
+      setSetting('tutorialDone', true);
+      toast('在商店买武器和道具来变强，点卡片可以看详细说明和买后属性变化', 4200);
+    }
     announceUnlocks(fresh);
   };
   G.hooks.pause = () => { UI.screen = 'pause'; UI.modal = null; };
@@ -961,6 +1046,7 @@ export function initUI() {
     announceUnlocks(Records.progress());
   };
   if (!Records.isUnlocked(UI.selChar, r)) UI.selChar = 'rivet';
+  if (r.runs && !G.settings.tutorialDone) setSetting('tutorialDone', true);   // 老玩家不再显示新手引导
 }
 
 export function handleKey(code) {

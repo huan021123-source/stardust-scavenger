@@ -7,6 +7,7 @@ import {
 } from './platform.js';
 import { G } from './state.js';
 import { isBossWave } from './data.js';
+import { loadSettings } from './settings.js';
 import { Sfx } from './audio.js';
 import * as core from './core.js';
 import { render } from './render.js';
@@ -73,6 +74,7 @@ onResize(resize);
  */
 const perf = { avg: 16.7, slow: 0, fast: 0 };
 function trackPerf(ms) {
+  if (G.settings.quality !== 'auto') return;                   // 手动选了画质就不自动调整
   if (G.state !== 'playing' || ms <= 0 || ms > 100) return;   // 只统计战斗中的正常帧
   perf.avg += (ms - perf.avg) * 0.05;
   if (perf.avg > 24) { perf.slow += ms; perf.fast = 0; }
@@ -115,6 +117,7 @@ function frame() {
   requestAnimationFrame(frame);
 }
 
+loadSettings();
 resize();
 initUI();
 toMenu();

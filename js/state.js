@@ -10,7 +10,8 @@ export const G = {
   ctx: null,        // 主画布 2D 上下文
   VW: 375, VH: 667, DPR: 2, ZOOM: 1, portrait: true,
   safeTop: 0, safeBottom: 0, menuBtn: null, hudBottom: 0,
-  fxLevel: 0,       // 画质档：0 全特效 / 1 关闭光影等 / 2 再降分辨率（掉帧时自动调整）
+  settings: { vibrate: true, dmgNums: true, quality: 'auto', tutorialDone: false },
+  fxLevel: 0,      // 画质档：0 全特效 / 1 关闭光影等 / 2 再降分辨率（掉帧时自动调整）
   cam: { x: 0, y: 0 },
   keys: Object.create(null),
   joy: { active: false, id: null, ox: 0, oy: 0, dx: 0, dy: 0 },

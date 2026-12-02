@@ -354,7 +354,7 @@ function hurtPlayer(dmg, src) {
   addText(p.x, p.y - 30, '-' + amount, '#ff5252', 19);
   Sfx.play('hurt');
   burst(p.x, p.y, '#ff6b6b', 8, 160);
-  if (W.time - W.lastVib > 0.25) { W.lastVib = W.time; vibrate(); }
+  if (G.settings.vibrate && W.time - W.lastVib > 0.25) { W.lastVib = W.time; vibrate(); }
   if (G.hooks.onHurt) G.hooks.onHurt(amount, src);
   if (src && !src.dead && run.special.thorns) {
     const t = Math.round((4 + Math.max(0, s.armor) * 1.5 + run.wave * 0.6) * run.special.thorns);
@@ -793,7 +793,7 @@ function damageEnemy(e, dmg, o = {}) {
     const kr = 1 - (e.d.knockRes || 0);
     e.kx += o.kx * 25 * kr; e.ky += o.ky * 25 * kr;
   }
-  addText(e.x + rand(-8, 8), e.y - e.r - 4, String(dmg), o.crit ? '#ffd54f' : '#ffffff', o.crit ? 21 : 15);
+  if (G.settings.dmgNums) addText(e.x + rand(-8, 8), e.y - e.r - 4, String(dmg), o.crit ? '#ffd54f' : '#ffffff', o.crit ? 21 : 15);
   if (o.lifesteal) tryLifesteal();
   Sfx.play('hit');
   if (e.hp <= 0) killEnemy(e);

@@ -649,6 +649,7 @@ function drawQueen(e, r, col, dark) {
 
 /* ---------------- 玩家外观（选角界面也复用） ---------------- */
 export function drawRobot(g, ch, o) {
+  const baseA = g.globalAlpha;
   const face = o.face || 1, walk = o.walkT || 0, moving = !!o.moving, t = o.t || 0;
   const bob = moving ? Math.abs(Math.sin(walk)) * 3 : Math.sin(t * 3);
   g.fillStyle = 'rgba(0,0,0,0.3)';
@@ -665,7 +666,7 @@ export function drawRobot(g, ch, o) {
   // 天线
   g.strokeStyle = '#2a2440'; g.lineWidth = 2; g.lineCap = 'round';
   g.beginPath(); g.moveTo(0, -15); g.lineTo(-face * 4, -26); g.stroke();
-  g.globalAlpha = 0.35; g.fillStyle = ch.accent; circ(g, -face * 4, -27, 6); g.fill(); g.globalAlpha = 1;
+  g.globalAlpha = baseA * 0.35; g.fillStyle = ch.accent; circ(g, -face * 4, -27, 6); g.fill(); g.globalAlpha = baseA;
   g.fillStyle = ch.accent; circ(g, -face * 4, -27, 2.8 + Math.sin(t * 6) * 0.5); g.fill();
   // 机身：底色 + 上亮下暗的金属渐变 + 分板缝
   g.fillStyle = o.hurt ? '#ff8a80' : ch.color;
@@ -688,10 +689,10 @@ export function drawRobot(g, ch, o) {
   // 眼睛：发光的 LED 条
   const ex = face * 2.5;
   g.fillStyle = ch.accent;
-  g.globalAlpha = 0.3;
+  g.globalAlpha = baseA * 0.3;
   if (ch.eye === 'one') { circ(g, ex, -4.5, 6.5); g.fill(); }
   else { rr(g, ex - 9.5, -8, 9, 7, 3); g.fill(); rr(g, ex + 0.5, -8, 9, 7, 3); g.fill(); }
-  g.globalAlpha = 1;
+  g.globalAlpha = baseA;
   if (ch.eye === 'one') {
     circ(g, ex, -4.5, 3.6); g.fill();
     g.fillStyle = '#ffffff'; circ(g, ex + 1, -5.5, 1.1); g.fill();
@@ -751,7 +752,7 @@ export function drawRobot(g, ch, o) {
       for (const [dx, dy] of [[12, 3], [17, 8], [14.5, 5.5]]) { circ(g, dx, dy, 1.1); g.fill(); }
       break;
     case 'twin':                                    // 双色半身 + 两根天线
-      g.globalAlpha = 0.35; g.fillStyle = ch.accent; rr(g, 0, -16, 17, 29, 8); g.fill(); g.globalAlpha = 1;
+      g.globalAlpha = baseA * 0.35; g.fillStyle = ch.accent; rr(g, 0, -16, 17, 29, 8); g.fill(); g.globalAlpha = baseA;
       g.strokeStyle = '#1b1430'; g.lineWidth = 2.5;
       g.beginPath(); g.moveTo(8, -15); g.lineTo(10, -24); g.stroke();
       g.fillStyle = ch.accent; circ(g, 10, -25, 3); g.fill();
