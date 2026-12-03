@@ -55,6 +55,7 @@ export function recomputeStats() {
   for (const d of STAT_DEFS) s[d.key] = 0;
   const add = m => { if (m) for (const k in m) s[k] = (s[k] || 0) + m[k]; };
   add(BASE_STATS); add(run.char.stats); add(run.bonus);
+  if (run.char.meleePerWave) s.melee = (s.melee || 0) + run.char.meleePerWave * (run.wave - 1);   // 拳王：越打越强
   const sp = {};
   for (const id in run.items) {
     const n = run.items[id], it = ITEMS[id];
@@ -169,6 +170,7 @@ function pickElites(n) {
 }
 
 export function startWave() {
+  recomputeStats();
   const s = run.stats;
   const elites = pickElites(eliteCount(run.wave) || 0);
   setW({
@@ -367,6 +369,7 @@ function hurtPlayer(dmg, src) {
     Sfx.play('shield');
     return;
   }
+  if (src && run.char.blockMul) dmg *= run.char.blockMul;          // 拳王格挡：被怪物身体撞到时减伤
   const amount = Math.max(1, Math.round(dmg * armorMult(s.armor)));
   p.hp -= amount; p.iframe = 0.45; p.hurtT = 0.2;
   W.hurtFlash = 0.35;

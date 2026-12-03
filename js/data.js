@@ -126,7 +126,7 @@ export const CHARACTERS = [
   { id: 'hawk', name: '鹰眼', title: '远射型', color: '#4a6fa5', accent: '#ffd54f', eye: 'one',
     stats: { ranged: 1, range: 60, speed: -10, maxHp: -4, dmgPct: -5 }, weapon: 'nailgun', onlyType: 'ranged', notes: ['商店只出现远程武器'] },
   { id: 'brawler', name: '拳王', title: '格斗型', color: '#c0504d', accent: '#ffcc80',
-    stats: { melee: 8, maxHp: 15, armor: 3, atkSpd: 15, lifesteal: 5, range: -10 }, weapon: 'wrench', onlyType: 'melee', notes: ['商店只出现近战武器'] },
+    stats: { melee: 8, maxHp: 15, armor: 3, atkSpd: 15, lifesteal: 5, range: -10 }, weapon: 'wrench', onlyType: 'melee', blockMul: 0.6, meleePerWave: 1, notes: ['商店只出现近战武器', '格挡：被撞击伤害 -40%', '每过一波近战伤害 +1'] },
   { id: 'mechanic', name: '机修', title: '建造型', color: '#d18b47', accent: '#80deea',
     stats: { engineering: 10, dmgPct: -8, maxHp: 3 }, weapon: 'wrench', items: ['mine', 'healtower'], notes: ['开局自带地雷投放器和回复塔'] },
   { id: 'batwing', name: '血蝠', title: '吸血型', color: '#5b2a3c', accent: '#ff4d6d',
