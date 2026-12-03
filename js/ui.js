@@ -5,7 +5,7 @@
  * ========================================================= */
 import {
   MAX_WAVE, isBossWave, WEAPON_SETS, TIER_COLORS, TIER_NAMES, TIER_ROMAN, DIFFICULTIES, STAT_DEFS, STAT_BY_KEY, statTip,
-  LEVELUP_POOL, CHARACTERS, WEAPONS, ITEMS,
+  LEVELUP_POOL, CHARACTERS, WEAPONS, ITEMS, xpForLevel,
 } from './data.js';
 import { G } from './state.js';
 import { Sfx } from './audio.js';
@@ -562,83 +562,161 @@ function drawMenu() {
   text('适度游戏益脑，沉迷游戏伤身。合理安排时间，享受健康生活。', cx, hb, 10.5, 'rgba(255,255,255,0.42)', 'center', 400);
 }
 
+const DIFF_COLORS = { easy: '#7cffb2', normal: '#56f0d2', hard: '#ff6b81' };
 function drawChar() {
-  overlay(0.72);
-  const l = L(), g = G.ctx;
+  overlay(0.74);
+  const l = L(), g = G.ctx, t = UI.t;
   let y = l.top;
-  text('选择你的拾荒机', l.x0, y + 12, 20, C.text, 'left', 900);
   const rec = Records.load();
   const nUnl = CHARACTERS.filter(c => Records.isUnlocked(c.id, rec)).length;
-  text(`已解锁 ${nUnl} / ${CHARACTERS.length} · 点锁住的角色查看条件`, l.x0, y + 34, 12, C.muted, 'left', 400);
-  button('c-unl', l.x0 + l.LW - 92, y, 92, 34, '解锁图鉴', { size: 13, icon: 'ui:unlock' }, () => openUnlocks('char'));
-  y += 50;
-  const n = CHARACTERS.length, cols = l.wide ? 12 : 8, gap = l.wide ? 8 : 5;
-  const cw = (l.LW - gap * (cols - 1)) / cols, chh = Math.min(l.wide ? 112 : 74, cw * 1.75);
-  const nameSize = Math.min(14, cw / 3.2), titleSize = Math.min(11, cw / 4.4);
+  text('选择你的拾荒机', l.x0, y + 12, 20, C.text, 'left', 900);
+  {                                                               // 解锁进度条
+    const pw = Math.min(150, l.LW - 220), py = y + 33;
+    text(`已解锁 ${nUnl}/${CHARACTERS.length}`, l.x0, py, 12, C.muted, 'left', 700);
+    const bx = l.x0 + measure(`已解锁 ${nUnl}/${CHARACTERS.length}`, 12, 700) + 8;
+    if (pw > 40) {
+      g.fillStyle = C.deep; rr(g, bx, py - 4, pw, 8, 4); g.fill();
+      g.fillStyle = C.accent; rr(g, bx, py - 4, Math.max(8, pw * nUnl / CHARACTERS.length), 8, 4); g.fill();
+    }
+  }
+  button('c-unl', l.x0 + l.LW - 96, y, 96, 38, '解锁图鉴', { size: 13, icon: 'ui:unlock' }, () => openUnlocks('char'));
+  y += 52;
+
+  // 角色格子
+  const n = CHARACTERS.length, cols = l.wide ? 12 : 8, gap = l.wide ? 8 : 6;
+  const cw = (l.LW - gap * (cols - 1)) / cols, chh = Math.min(l.wide ? 100 : 80, cw * 1.75);
+  const nameSize = Math.min(13, cw / 3.3);
   CHARACTERS.forEach((ch, i) => {
-    const cx = l.x0 + (i % cols) * (cw + gap), cy = y + Math.floor(i / cols) * (chh + gap);
     const sel = ch.id === UI.selChar, locked = !Records.isUnlocked(ch.id, rec);
-    panel(cx, cy, cw, chh, { fill: C.panel2, stroke: sel ? C.accent : C.line, lw: sel ? 2.5 : 1.5, r: 12 });
-    const s = Math.min(cw / 46, (chh - 38) / 52);
-    g.save(); g.translate(cx + cw / 2, cy + 6 + 31 * s); g.scale(s, s);
-    if (locked) g.globalAlpha = 0.22;
-    drawRobot(g, ch, { face: 1, t: sel && !locked ? UI.t : 0, moving: sel && !locked, walkT: UI.t * 9 });
+    const cx = l.x0 + (i % cols) * (cw + gap), cy = y + Math.floor(i / cols) * (chh + gap) - (sel ? 3 : 0);
+    g.fillStyle = 'rgba(0,0,0,0.4)'; rr(g, cx, cy + 3 + (sel ? 3 : 0), cw, chh, 10); g.fill();
+    const bg = g.createLinearGradient(0, cy, 0, cy + chh);
+    bg.addColorStop(0, locked ? '#16112a' : '#251c42'); bg.addColorStop(1, locked ? '#120d22' : ch.color + (sel ? '66' : '33'));
+    g.fillStyle = bg; rr(g, cx, cy, cw, chh, 10); g.fill();
+    if (sel) { g.lineWidth = 5; g.strokeStyle = 'rgba(86,240,210,0.25)'; g.stroke(); }
+    g.lineWidth = sel ? 2.5 : 1.5; g.strokeStyle = sel ? C.accent : locked ? '#2a2246' : C.line; rr(g, cx, cy, cw, chh, 10); g.stroke();
+    const sc = Math.min(cw / 44, (chh - 22) / 54);
+    g.save(); g.translate(cx + cw / 2, cy + 4 + 33 * sc); g.scale(sc, sc);
+    if (locked) g.globalAlpha = 0.16;
+    drawRobot(g, ch, { face: 1, t: sel && !locked ? t : 0, moving: sel && !locked, walkT: t * 9 });
     g.restore();
-    if (locked) icon('ui:lock', cx + cw / 2, cy + 6 + 26 * s, Math.min(26, cw * 0.45));
-    text(ch.name, cx + cw / 2, cy + chh - (cw < 50 ? 12 : 24), nameSize, locked ? C.muted : C.text, 'center', 800);
-    if (cw >= 50) text(ch.title, cx + cw / 2, cy + chh - 10, titleSize, sel ? C.accent : C.muted, 'center', 400);
-    if (rec.wins && rec.wins[ch.id]) { g.fillStyle = C.gold; g.beginPath(); g.arc(cx + cw - 7, cy + 7, 3.5, 0, Math.PI * 2); g.fill(); }
+    if (locked) icon('ui:lock', cx + cw / 2, cy + 4 + 26 * sc, Math.min(22, cw * 0.42));
+    text(ch.name, cx + cw / 2, cy + chh - 10, nameSize, locked ? '#6d6490' : sel ? '#ffffff' : C.text, 'center', 800);
+    if (rec.wins && rec.wins[ch.id]) star(cx + cw - 8, cy + 8, 5.5);
     region('char' + i, cx, cy, cw, chh, () => { UI.selChar = ch.id; Sfx.play('click', 0); });
   });
-  y += Math.ceil(n / cols) * (chh + gap) + 4;
+  y += Math.ceil(n / cols) * (chh + gap) + 6;
 
-  // 角色详情
+  // 底部：按钮 + 难度（固定在下方），中间剩下的都给角色展示台
+  const by = l.bottom - 50, dy = by - 70;
   const ch = CHARACTERS.find(c => c.id === UI.selChar) || CHARACTERS[0];
   const chLocked = !Records.isUnlocked(ch.id, rec);
-  const tx = l.x0 + 108, tw = l.LW - 120;
-  const tokens = [];
-  if (chLocked) { const u = UNLOCK_BY_ID[ch.id], [a, b] = u.prog(rec); tokens.push([`解锁条件：${u.desc}（${Math.min(a, b)}/${b}）`, C.gold]); }
-  else tokens.push([ch.title, C.accent]);
-  Object.entries(ch.stats).forEach(([k, v]) => tokens.push([fmtStat(k, v), v > 0 ? C.pos : C.neg]));
-  ch.notes.forEach(nt => tokens.push([nt, C.spec]));
-  const flowH = flowTokens(tokens, tx, 0, tw, 13, 19, true);
-  const startW = ch.weapons || [ch.weapon];
-  const wName = WEAPONS[startW[0]].name + (startW.length > 1 ? ` ×${startW.length}` : '');
-  const rw = rewardsOf(ch.id);
-  const wl = `初始武器　${wName}` + (ch.items ? `　初始道具　${ch.items.map(id => ITEMS[id].name).join('、')}` : '')
-    + (rw.length ? `　通关奖励　${rw.map(unlockName).join('、')}${rw.every(id => Records.isUnlocked(id, rec)) ? '（已获得）' : ''}` : '');
-  const wlines = wrap(wl, tw - 30, 13, 400);
-  const dh = Math.max(130, 46 + flowH + wlines.length * 18 + 22);
-  panel(l.x0, y, l.LW, dh, { fill: C.panel2, stroke: C.line, r: 12 });
-  g.save(); g.translate(l.x0 + 54, y + dh / 2 + 12); g.scale(2.1, 2.1);
-  if (chLocked) g.globalAlpha = 0.25;
-  drawRobot(g, ch, { face: 1, t: UI.t, moving: !chLocked, walkT: UI.t * 9 });
+  const dh = dy - 12 - y;
+  if (dh >= 110) drawCharStage(l, y, dh, ch, chLocked, rec, t);
+  drawDiffAndGo(l, dy, by, ch, chLocked);
+}
+function drawCharStage(l, y, dh, ch, chLocked, rec, t) {
+  const g = G.ctx;
+  panel(l.x0, y, l.LW, dh, { fill: 'rgba(26,20,48,0.88)', stroke: C.line, r: 14 });
+  // 竖屏且空间够高：上下布局（上面展示台、下面信息）；否则左右布局
+  const vert = !l.wide && dh >= 300;
+  const sw = vert ? l.LW : Math.min(160, l.LW * 0.38), sh = vert ? Math.min(210, dh * 0.46) : dh;
+  const scx = vert ? l.x0 + l.LW / 2 : l.x0 + sw / 2 + 4;
+  const k = vert ? Math.max(1.8, Math.min(3.2, (sh - 34) / 56)) : Math.max(1.6, Math.min(3, (dh - 50) / 60, sw / 52));
+  const fy = y + sh - (vert ? 28 : 26);
+  g.save(); rr(g, l.x0, y, l.LW, dh, 14); g.clip();
+  {
+    const sg = g.createLinearGradient(0, y, 0, y + sh);                              // 展示台背景：角色主色
+    sg.addColorStop(0, ch.color + '00'); sg.addColorStop(1, ch.color + '30');
+    g.fillStyle = sg; g.fillRect(l.x0, y, sw + (vert ? 0 : 8), sh);
+    if (!chLocked) rays(scx, fy - 26 * k, sh * 0.9, '255,255,255', t, 10, 0.07);
+    const pg = g.createRadialGradient(scx, fy, 0, scx, fy, 44 * k);
+    pg.addColorStop(0, ch.color + '70'); pg.addColorStop(1, ch.color + '00');
+    g.fillStyle = pg; g.beginPath(); g.ellipse(scx, fy, 44 * k, 11 * k, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = ch.color + 'aa'; g.lineWidth = 2; g.beginPath(); g.ellipse(scx, fy, 24 * k, 6 * k, 0, 0, Math.PI * 2); g.stroke();
+  }
   g.restore();
-  if (chLocked) icon('ui:lock', l.x0 + 54, y + dh / 2, 40);
-  let ty = y + 22;
-  text(ch.name, tx, ty, 20, C.text, 'left', 900);
-  ty += 16;
-  flowTokens(tokens, tx, ty, tw, 13, 19, false);
-  ty += flowH + 2;
-  icon('w:' + startW[0], tx + 11, ty + 9, 24);
-  wlines.forEach(s => { text(s, tx + 28, ty + 8, 13, C.text, 'left', 400); ty += 18; });
-  const best = rec.best && rec.best[ch.id] ? `最佳纪录：第 ${rec.best[ch.id]} 波` : '尚未挑战';
+  g.save(); g.translate(scx, fy - 17 * k); g.scale(k, k);
+  if (chLocked) g.globalAlpha = 0.2;
+  drawRobot(g, ch, { face: 1, t, moving: !chLocked, walkT: t * 9 });
+  g.restore();
+  if (chLocked) icon('ui:lock', scx, fy - 30 * k, 40);
+
+  // 信息
+  const tx = vert ? l.x0 + 14 : l.x0 + sw + 16, tw = vert ? l.LW - 28 : l.LW - sw - 26;
+  let ty = vert ? y + sh + 20 : y + 24;
+  text(ch.name, tx, ty, 22, '#ffffff', 'left', 900);
+  {
+    const nw = measure(ch.name, 22, 900), tl = ch.title, w2 = measure(tl, 11, 800) + 12;
+    g.fillStyle = ch.color + '40'; rr(g, tx + nw + 8, ty - 9, w2, 18, 6); g.fill();
+    text(tl, tx + nw + 8 + w2 / 2, ty, 11, ch.color, 'center', 800);
+  }
+  ty += 20;
+  if (chLocked) {
+    const u = UNLOCK_BY_ID[ch.id], [a2, b2] = u.prog(rec);
+    wrap(`解锁条件：${u.desc}（${Math.min(a2, b2)}/${b2}）`, tw, 12.5, 600).forEach(s2 => { text(s2, tx, ty + 9, 12.5, C.gold, 'left', 600); ty += 19; });
+  }
+  const tokens = [];
+  Object.entries(ch.stats).forEach(([kk, v]) => tokens.push([fmtStat(kk, v), v > 0 ? C.pos : C.neg]));
+  ch.notes.forEach(nt => tokens.push([nt, C.spec]));
+  const fh = flowTokens(tokens, tx, ty, tw, 12.5, 19, false);
+  ty += fh + 8;
+  g.strokeStyle = C.line; g.lineWidth = 1; g.beginPath(); g.moveTo(tx, ty); g.lineTo(tx + tw, ty); g.stroke();
+  ty += 8;
+  const startW = ch.weapons || [ch.weapon];
+  const row = (label, keys, txt, tier) => {                       // 一行：标签 + 图标 + 名字
+    text(label, tx, ty + 14, 11, C.muted, 'left', 700);
+    let ix = tx + 50;
+    keys.slice(0, 3).forEach(kk => { iconBox(ix, ty, 28, kk, tier); ix += 32; });
+    const lines = wrap(txt, tx + tw - ix - 4, 12, 600);
+    lines.slice(0, 2).forEach((s2, j) => text(s2, ix + 2, ty + 14 + (j - (lines.length > 1 ? 0.5 : 0)) * 15, 12, C.text, 'left', 600));
+    ty += 34;
+  };
+  row('初始武器', startW.map(id => 'w:' + id), WEAPONS[startW[0]].name + (startW.length > 1 ? ` ×${startW.length}` : ''), 0);
+  if (ch.items) row('初始道具', ch.items.map(id => 'i:' + id), ch.items.map(id => ITEMS[id].name).join('、'));
+  const rw = rewardsOf(ch.id);
+  if (rw.length && ty + 34 < y + dh - 20) {
+    const got = rw.every(id => Records.isUnlocked(id, rec));
+    row('通关奖励', rw.filter(id => id.includes(':')).map(id => id), rw.map(unlockName).join('、') + (got ? '（已获得）' : ''));
+  }
+  const best = rec.best && rec.best[ch.id] ? `最佳 第 ${rec.best[ch.id]} 波` : '尚未挑战';
   const wins = rec.wins && rec.wins[ch.id] ? ` · 通关 ${rec.wins[ch.id]} 次` : '';
   const endl = rec.endless && rec.endless[ch.id] ? ` · 无尽 ${rec.endless[ch.id]} 波` : '';
-  text(best + wins + endl, tx, ty + 8, 11, C.muted, 'left', 400);
-  y += dh + 14;
+  text(best + wins + endl, tx, Math.max(ty + 6, y + dh - 16), 11, C.muted, 'left', 400);
 
-  // 难度
-  text('难度', l.x0, y + 16, 15, C.text, 'left', 800);
-  Object.keys(DIFFICULTIES).forEach((k, i) => {
-    button('diff-' + k, l.x0 + 44 + i * 72, y, 66, 32, DIFFICULTIES[k].name, { kind: k === UI.selDiff ? 'on' : 'normal', size: 14 }, () => { UI.selDiff = k; Sfx.play('click', 0); });
-  });
-  text(DIFFICULTIES[UI.selDiff].desc, l.x0, y + 50, 12, C.muted, 'left', 400);
+}
+function drawDiffAndGo(l, dy, by, ch, chLocked) {
+  const g = G.ctx;
+  // 难度：分段选择器
+  {
+    const keys = Object.keys(DIFFICULTIES), sx = l.x0 + 46, swid = l.LW - 46, segw = swid / keys.length;
+    text('难度', l.x0, dy + 18, 15, C.text, 'left', 800);
+    g.fillStyle = C.deep; rr(g, sx, dy, swid, 36, 18); g.fill();
+    g.lineWidth = 1.5; g.strokeStyle = C.line; g.stroke();
+    keys.forEach((kk, i) => {
+      const on = kk === UI.selDiff, x = sx + i * segw, col = DIFF_COLORS[kk] || C.accent;
+      if (on) {
+        g.fillStyle = col + '30'; rr(g, x + 3, dy + 3, segw - 6, 30, 15); g.fill();
+        g.lineWidth = 2; g.strokeStyle = col; g.stroke();
+      }
+      const lw = measure(DIFFICULTIES[kk].name, 14, 800);
+      g.fillStyle = col; g.globalAlpha = on ? 1 : 0.45; g.beginPath(); g.arc(x + segw / 2 - lw / 2 - 8, dy + 18, 4, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
+      text(DIFFICULTIES[kk].name, x + segw / 2 + 4, dy + 18.5, 14, on ? '#ffffff' : C.muted, 'center', 800);
+      region('diff-' + kk, x, dy, segw, 36, () => { UI.selDiff = kk; Sfx.play('click', 0); });
+    });
+    text(DIFFICULTIES[UI.selDiff].desc, sx + 6, dy + 52, 12, C.muted, 'left', 400);
+  }
 
-  const by = Math.max(y + 70, l.bottom - 50);
   button('c-back', l.x0, by, 96, 46, '返回', {}, () => toMenu());
   if (chLocked) button('c-go', l.x0 + 106, by, l.LW - 106, 46, '尚未解锁 · 查看指引', { size: 15, dim: true, icon: 'ui:lock' }, () => { Sfx.play('click', 0); openUnlocks('char'); });
-  else button('c-go', l.x0 + 106, by, l.LW - 106, 46, '出发', { kind: 'primary', size: 17 }, () => startGame());
+  else button('c-go', l.x0 + 106, by, l.LW - 106, 46, `出发 · ${ch.name}`, { kind: 'primary', size: 17 }, () => startGame());
+}
+/* 金色小星星（通关标记） */
+function star(x, y, r) {
+  const g = G.ctx;
+  g.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * 0.45 : r; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
+  g.closePath(); g.fillStyle = C.gold; g.fill(); g.lineWidth = 1.2; g.strokeStyle = '#5a3a00'; g.stroke();
 }
 
 /* ---------------- 解锁图鉴：全部解锁条件 + 进度 ---------------- */
@@ -1053,19 +1131,88 @@ function drawBuild(l, y, maxH) {
   return y + Math.ceil(show.length / cols) * istep + 4;
 }
 
+const PAUSE_STATS = ['maxHp', 'dmgPct', 'atkSpd', 'crit', 'armor', 'dodge', 'speed', 'luck'];
 function drawPause() {
-  overlay(0.82);
-  const l = L(), run = G.run;
-  let y = l.top + 8;
-  text('已暂停', l.cx, y + 14, 24, C.text, 'center', 900);
-  y += 38;
-  text(`${run.char.name} · ${run.char.title} · ${run.diff.name} · 第 ${run.wave} 波 · Lv.${run.level}`, l.cx, y, 12, C.muted, 'center', 400);
-  y += 18;
-  const btnTop = l.bottom - 5 * 52 + 8;
-  drawBuild(l, y, btnTop - y - 8);
-  const bw = Math.min(300, l.LW), bx = l.cx - bw / 2;
+  overlay(0.84);
+  let l = L();
+  const run = G.run, g = G.ctx, t = UI.t, W = G.W;
+  let y = l.top + 22;
+  bigTitle('已暂停', l.cx, y, 28, ['#ffffff', '#cfe0ff', '#8fa8ff']);
+  y += 28;
+  const twoCol = l.wide;                                          // 宽屏：左边信息、右边按钮
+  const bw = twoCol ? 280 : Math.min(300, l.LW);
+  const bx = twoCol ? l.x0 + l.LW - bw : l.cx - bw / 2;
+  const btnTop = twoCol ? Math.max(y, (y + l.bottom) / 2 - (5 * 52 - 8) / 2) : l.bottom - 5 * 52 + 8;
+  if (twoCol) l = { ...l, LW: l.LW - bw - 20 };
+
+  // 角色卡：小展示台 + 名字 + 信息标签 + 生命 / 经验条
+  const hh = 104;
+  panel(l.x0, y, l.LW, hh, { fill: 'rgba(30,22,54,0.92)', stroke: C.line2, r: 14 });
+  {
+    const ch = run.char, sx = l.x0 + 46, fy = y + hh - 18;
+    g.save(); rr(g, l.x0, y, l.LW, hh, 14); g.clip();
+    const sg = g.createLinearGradient(0, y, 0, y + hh);
+    sg.addColorStop(0, ch.color + '00'); sg.addColorStop(1, ch.color + '38');
+    g.fillStyle = sg; g.fillRect(l.x0, y, 92, hh);
+    g.restore();
+    g.fillStyle = ch.color + '55'; g.beginPath(); g.ellipse(sx, fy, 30, 7, 0, 0, Math.PI * 2); g.fill();
+    g.save(); g.translate(sx, fy - 17 * 1.35); g.scale(1.35, 1.35);
+    drawRobot(g, ch, { face: 1, t });
+    g.restore();
+    const tx = l.x0 + 100, tw = l.LW - 112;
+    text(ch.name, tx, y + 20, 18, '#ffffff', 'left', 900);
+    const nw = measure(ch.name, 18, 900), w2 = measure(ch.title, 10.5, 800) + 12;
+    g.fillStyle = ch.color + '40'; rr(g, tx + nw + 8, y + 12, w2, 17, 6); g.fill();
+    text(ch.title, tx + nw + 8 + w2 / 2, y + 20.5, 10.5, ch.color, 'center', 800);
+    dustPill(l.x0 + l.LW - 10, y + 20, run.stardust, 14);
+    // 标签：难度 / 波次 / 等级
+    let cx = tx;
+    const tag = (s2, col) => { const w = measure(s2, 11, 800) + 14; g.fillStyle = col + '26'; rr(g, cx, y + 36, w, 19, 7); g.fill(); text(s2, cx + w / 2, y + 46, 11, col, 'center', 800); cx += w + 6; };
+    tag(run.diff.name, DIFF_COLORS[run.diffKey] || C.accent);
+    tag(run.endless ? `无尽 第 ${run.wave} 波` : `第 ${run.wave} / ${MAX_WAVE} 波`, C.soft);
+    tag(`Lv.${run.level}`, C.gold);
+    // 生命 / 经验
+    const bar = (yy, f, c1, c2, label) => {
+      g.fillStyle = c2; rr(g, tx, yy, tw, 10, 5); g.fill();
+      g.fillStyle = c1; rr(g, tx, yy, Math.max(10, tw * clamp(f, 0, 1)), 10, 5); g.fill();
+      text(label, tx + tw, yy - 7, 10, C.muted, 'right', 700);
+    };
+    const hp = W && W.player ? W.player.hp : run.stats.maxHp;
+    bar(y + 66, hp / run.stats.maxHp, '#ff4d6d', '#4a1626', `生命 ${Math.max(0, Math.ceil(hp))}/${run.stats.maxHp}`);
+    const need = xpForLevel(run.level);
+    bar(y + 88, (run.xp || 0) / need, '#56f0d2', '#123a36', `经验 ${Math.floor(run.xp || 0)}/${need}`);
+  }
+  y += hh + 10;
+
+  // 主要属性：4 列小格子，点开看全部
+  {
+    const cols = l.LW >= 640 ? 8 : 4, gap = 6, cw = (l.LW - gap * (cols - 1)) / cols, ch = 50;
+    PAUSE_STATS.forEach((kk, i) => {
+      const d = STAT_BY_KEY[kk], v = Math.round((run.stats[kk] || 0) * 10) / 10;
+      const x = l.x0 + (i % cols) * (cw + gap), yy = y + Math.floor(i / cols) * (ch + gap);
+      panel(x, yy, cw, ch, { fill: '#1f1838', stroke: C.line, r: 9 });
+      icon('s:' + kk, x + 14, yy + 16, 16);
+      const col = kk === 'maxHp' ? C.text : v > 0 ? C.pos : v < 0 ? C.neg : C.text;
+      text(`${v}${d.pct ? '%' : ''}`, x + 26, yy + 17, 14, col, 'left', 900);
+      segLine([[d.label, C.muted]], x + 8, yy + 37, 10.5, cw - 12, 400);
+    });
+    const rows = Math.ceil(PAUSE_STATS.length / cols);
+    region('p-statgrid', l.x0, y, l.LW, rows * (ch + gap), () => { UI.modal = { type: 'stats' }; UI.statSel = null; });
+    y += rows * (ch + gap) + 4;
+  }
+
+  // 本局构筑（按内容高度，不留大块空白）
+  const icols = Math.max(1, Math.floor((l.LW - 20 + 6) / 40)), nIt = ownedItems().length;
+  const buildH = 24 + 18 + 40 + 12 + 18 + Math.max(1, Math.ceil(nIt / icols)) * 40 + 6;
+  const ph = Math.min((twoCol ? l.bottom : btnTop) - y - 12, buildH);
+  if (ph > 80) {
+    panel(l.x0, y, l.LW, ph, { fill: 'rgba(26,20,48,0.7)', stroke: C.line, r: 12 });
+    text('本局构筑', l.x0 + 10, y + 14, 12, '#ffffff', 'left', 800);
+    drawBuild({ ...l, x0: l.x0 + 10, LW: l.LW - 20 }, y + 24, ph - 30);
+  }
+
   let by = btnTop;
-  button('p-resume', bx, by, bw, 44, '继续游戏', { kind: 'primary', size: 16 }, () => core.resumeGame()); by += 52;
+  button('p-resume', bx, by, bw, 46, '继续游戏', { kind: 'primary', size: 17 }, () => core.resumeGame()); by += 52;
   {
     const hw = (bw - 8) / 2;
     button('p-stats', bx, by, hw, 44, '查看属性', { size: 14 }, () => { UI.modal = { type: 'stats' }; UI.statSel = null; });
