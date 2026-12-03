@@ -589,6 +589,7 @@ function drawEnemy(e) {
     case 'queen': drawQueen(e, r, col, dark); break;
     case 'warden': drawWarden(e, r, col, dark); break;
     case 'carrier': drawCarrier(e, r, col, dark); break;
+    default: drawBrute(e, r, col, dark, true);                    // 新精英还没有精灵时的占位
   }
   ctx.restore();
   if (e.slow > 0 && !fl) { ctx.globalAlpha = 0.28; ctx.fillStyle = '#84ffff'; circ(ctx, e.x, e.y, r * 1.05); ctx.fill(); ctx.globalAlpha = 1; }
@@ -606,7 +607,7 @@ function drawEnemy(e) {
 }
 
 /* Blender 精灵版敌人：精灵本体 + 代码绘制的战斗预警（自爆范围、狙击激光、冲锋路线） */
-const WALK_RATE = { brute: 8, elite: 7, warden: 6, hive: 4, queen: 10, carrier: 8, charger: 10 };
+const WALK_RATE = { brute: 8, elite: 7, warden: 6, hive: 4, queen: 10, carrier: 8, charger: 10, mantis: 11, mortar: 7, brood: 6, jelly: 5 };
 function drawEnemySprite(e, r, sp, fl) {
   let dir = e.face, sc = 1, flash = fl ? 0.7 : 0;
   if (e.type === 'bomber' && e.state === 'fuse') {
@@ -624,13 +625,13 @@ function drawEnemySprite(e, r, sp, fl) {
     ctx.strokeStyle = '#ff3d3d'; ctx.lineWidth = lock ? 2.5 : 1.2;
     ctx.beginPath(); ctx.moveTo(r * 1.6, 0); ctx.lineTo(900, 0); ctx.stroke();
     ctx.restore(); ctx.globalAlpha = 1;
-  } else if (e.type === 'charger' && (e.state === 'aim' || e.state === 'dash')) {
+  } else if ((e.type === 'charger' || e.type === 'mantis') && (e.state === 'aim' || e.state === 'dash')) {
     dir = Math.atan2(e.cy, e.cx);
     if (e.state === 'aim') {
       ctx.save(); ctx.rotate(dir);
       ctx.globalAlpha = 0.35 + 0.35 * Math.sin(e.t * 30);
       ctx.strokeStyle = '#ff5252'; ctx.lineWidth = r * 1.4; ctx.lineCap = 'butt';
-      ctx.beginPath(); ctx.moveTo(r, 0); ctx.lineTo(300, 0); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(r, 0); ctx.lineTo(e.type === 'mantis' ? 250 : 300, 0); ctx.stroke();
       ctx.restore(); ctx.globalAlpha = 1; ctx.lineCap = 'round';
       ctx.translate(rand(-2, 2), rand(-2, 2));
     }
@@ -1359,10 +1360,20 @@ function drawWeapons() {
     ctx.save();
     ctx.translate(w.bx, w.by);
     if (def.type === 'melee') {
-      const ang = w.atk ? w.atk.ang : w.aim;
+      const sw = w.atk && w.atk.sweep;
+      const ang = w.atk ? (sw ? w.atk.cur : w.atk.ang) : w.aim;
       const reach = w.atk ? w.ext * w.atk.reach : 0;
+      if (sw && reach > 12) {                                     // 横扫弧光：从起点扫到当前角度
+        const a0 = w.atk.ang - w.atk.sweep / 2 * w.atk.dir, a1 = ang;
+        ctx.globalCompositeOperation = G.fxLevel ? 'source-over' : 'lighter';
+        ctx.globalAlpha = 0.3; ctx.strokeStyle = def.color; ctx.lineCap = 'round'; ctx.lineWidth = def.hitR * 1.6;
+        ctx.beginPath(); ctx.arc(0, 0, reach * 0.82, Math.min(a0, a1), Math.max(a0, a1)); ctx.stroke();
+        ctx.globalAlpha = 0.7; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(0, 0, reach + 6, Math.min(a0, a1), Math.max(a0, a1)); ctx.stroke();
+        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      }
       ctx.rotate(ang);
-      if (w.atk && reach > 12) {
+      if (w.atk && reach > 12 && !sw) {
         ctx.globalAlpha = 0.22; ctx.strokeStyle = def.color; ctx.lineCap = 'round';
         ctx.lineWidth = def.hitR * 1.1;
         ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(reach + 18, 0); ctx.stroke();
@@ -1531,6 +1542,7 @@ function drawBullets() {
         glow(b.x, b.y, R * 1.1, '#ffd54f', 0.8 * (1 - f) * (1 - f));
       } else if (b.kind === 'sing') glow(b.x, b.y, b.r * 3.2, '#b388ff', 0.55);
       else if (b.kind === 'rocket') glow(b.x - b.vx * 0.022, b.y - b.vy * 0.022, 16, '#ff9a3d', 0.7 + Math.random() * 0.3);
+      else if (b.kind === 'missile') glow(b.x - b.vx * 0.03, b.y - b.vy * 0.03, 11, '#ff6e5a', 0.6 + Math.random() * 0.3);
       else if (b.kind === 'disc') glow(b.x, b.y, b.r * 2.4, b.color, 0.35);
       else glow(b.x, b.y, b.r * (id === 'arc' ? 4.5 : 3.4), b.color, id === 'nailgun' ? 0.3 : 0.55);
     }
@@ -1579,6 +1591,19 @@ function drawBullets() {
       ctx.strokeStyle = '#2a2438'; ctx.lineWidth = 1.2; ctx.stroke();
       ctx.fillStyle = '#ff5a3d'; ctx.beginPath(); ctx.moveTo(4, -3.4); ctx.quadraticCurveTo(11, 0, 4, 3.4); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.fillRect(-6, -2.6, 9, 1.4);
+      ctx.restore();
+    } else if (b.kind === 'missile') {             // 追踪导弹：小号弹体 + 红色弹头 + 尾焰
+      ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(ang);
+      const fl = 4 + Math.random() * 4;
+      ctx.fillStyle = '#ffcf4a'; ctx.beginPath(); ctx.moveTo(-5, -1.8); ctx.lineTo(-5 - fl, 0); ctx.lineTo(-5, 1.8); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#e8e3f0'; rr(ctx, -6, -2.4, 9, 4.8, 2.2); ctx.fill();
+      ctx.strokeStyle = '#2a2438'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = '#ff5a4a'; ctx.beginPath(); ctx.moveTo(3, -2.4); ctx.quadraticCurveTo(8, 0, 3, 2.4); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    } else if (id === 'sniper') {                  // 狙击弹：细长曳光
+      ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(ang);
+      ctx.globalAlpha = 0.45; ctx.strokeStyle = b.color; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-46, 0); ctx.lineTo(0, 0); ctx.stroke();
+      ctx.globalAlpha = 1; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(-18, 0); ctx.lineTo(4, 0); ctx.stroke();
       ctx.restore();
     } else if (id === 'nailgun') {                 // 钉子：钢钉 + 钉帽 + 淡淡的轨迹
       ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(ang);

@@ -701,6 +701,10 @@ const DRAW = {
   },
 };
 
+/* 第二批武器：精灵图集加载前的占位，借用相近武器的手绘图标 */
+for (const [k, v] of Object.entries({ drill: 'chainsaw', whip: 'blade', scythe: 'blade', fist: 'hammer', lance: 'harpoon',
+  minigun: 'nailgun', sniper: 'railgun', ricochet: 'arc', swarm: 'rocket', tesla: 'arc' })) DRAW['w:' + k] = DRAW['w:' + v];
+
 /* ---------------- 图集 ---------------- */
 export const ICON_KEYS = [
   ...Object.keys(WEAPONS).map(k => 'w:' + k),

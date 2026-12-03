@@ -189,7 +189,40 @@ export const WEAPONS = {
               dmg: [4, 6, 9, 14], cd: [0.42, 0.4, 0.37, 0.33], range: 300,
               scale: { ranged: 0.5 }, knock: 1, price: 18, proj: { speed: 600, pierce: 0, size: 4, slow: [0.3, 0.35, 0.4, 0.5] }, desc: '命中使敌人减速' },
 
+  /* ---- 第二批武器 ---- */
+  drill:    { name: '动力钻', type: 'melee', color: '#ffd54f',
+              dmg: [4, 6, 10, 15], cd: [0.3, 0.28, 0.25, 0.22], range: 70, hitR: 16, thrust: 0.16,
+              scale: { melee: 0.5 }, knock: 1, bigBonus: 0.6, price: 18, desc: '高速钻击，对精英和首领伤害 +60%' },
+  whip:     { name: '能量鞭', type: 'melee', color: '#4dd0e1',
+              dmg: [6, 10, 15, 23], cd: [0.9, 0.84, 0.78, 0.7], range: 150, hitR: 12, thrust: 0.3, sweep: 1.8,
+              scale: { melee: 0.7 }, knock: 6, price: 20, desc: '大范围横扫，打中扫过路径上的所有敌人' },
+  scythe:   { name: '收割镰', type: 'melee', color: '#c792ea',
+              dmg: [12, 20, 31, 48], cd: [1.3, 1.22, 1.12, 1.0], range: 105, hitR: 18, thrust: 0.34, sweep: 2.4,
+              scale: { melee: 1.1 }, knock: 8, leech: 12, price: 24, desc: '大角度横扫，每次命中有 12% 几率回复 1 点生命' },
+  fist:     { name: '动力铁拳', type: 'melee', color: '#ff7a59',
+              dmg: [14, 23, 36, 56], cd: [0.85, 0.8, 0.74, 0.66], range: 70, hitR: 24, thrust: 0.18,
+              scale: { melee: 1.3 }, knock: 45, stun: 0.5, price: 20, desc: '近距离重拳，大幅击退并短暂击晕' },
+  lance:    { name: '熔火长枪', type: 'melee', color: '#ff9e40',
+              dmg: [9, 15, 23, 36], cd: [1.0, 0.94, 0.87, 0.78], range: 150, hitR: 15, thrust: 0.26, burn: 0.5,
+              scale: { melee: 0.9 }, knock: 8, price: 22, desc: '长距离突刺，贯穿并点燃敌人' },
+  minigun:  { name: '加特林', type: 'ranged', color: '#ffe57f',
+              dmg: [2, 3, 5, 7], cd: [0.13, 0.12, 0.11, 0.1], range: 320,
+              scale: { ranged: 0.35 }, knock: 1, price: 22, proj: { speed: 800, pierce: 0, size: 3, jitter: 0.14 }, desc: '射速极高，弹道略散' },
+  sniper:   { name: '狙击步枪', type: 'ranged', color: '#80cbc4',
+              dmg: [30, 50, 80, 125], cd: [2.4, 2.25, 2.1, 1.9], range: 720,
+              scale: { ranged: 2.0 }, critBonus: 20, knock: 14, price: 26, proj: { speed: 1400, pierce: 2, size: 3.5, tracer: true }, desc: '超远射程、高暴击，子弹可贯穿 2 个敌人' },
+  ricochet: { name: '弹射枪', type: 'ranged', color: '#aed581',
+              dmg: [6, 9, 14, 21], cd: [0.9, 0.85, 0.78, 0.7], range: 360,
+              scale: { ranged: 0.8 }, knock: 3, price: 20, proj: { speed: 760, pierce: 0, size: 4, bounce: [1, 2, 2, 3] }, desc: '子弹命中后弹向附近的另一个敌人' },
+
   /* ---- 需要解锁的强力武器：输出高，但价格贵、各有短板 ---- */
+  swarm:    { name: '蜂群导弹', type: 'ranged', color: '#ff8a80',
+              dmg: [6, 10, 15, 23], cd: [1.6, 1.5, 1.4, 1.25], range: 430,
+              scale: { ranged: 0.6 }, knock: 5, price: 40, proj: { speed: 380, pierce: 0, size: 4.5, count: [3, 3, 4, 5], spread: 1.4, homing: 5, explode: [40, 44, 48, 54] }, desc: '一次发射多枚追踪导弹，命中后小范围爆炸' },
+  tesla:    { name: '特斯拉线圈', type: 'ranged', color: '#8c9eff',
+              dmg: [5, 8, 12, 18], cd: [1.0, 0.94, 0.88, 0.8], range: 260,
+              scale: { ranged: 0.5 }, knock: 2, price: 42, proj: { tesla: [3, 4, 5, 6] }, desc: '同时电击射程内最近的多个敌人；射程较短' },
+
   laser:    { name: '光束炮', type: 'ranged', color: '#ff5fd2',
               dmg: [4, 6, 10, 15], cd: [0.42, 0.39, 0.36, 0.32], range: 240,
               scale: { ranged: 0.5 }, knock: 1, price: 40, proj: { hitscan: true, beam: 3 }, desc: '高频贯穿光束，射程较短' },
@@ -216,6 +249,8 @@ const WEAPON_TAGS = {
   nailgun: ['tool', 'precise'], arc: ['energy'], shotgun: ['heavy'], railgun: ['energy', 'precise'],
   rocket: ['heavy'], disc: ['precise'], frost: ['energy'],
   laser: ['energy', 'precise'], flamer: ['heavy', 'tool'], singularity: ['energy'],
+  drill: ['tool', 'heavy'], whip: ['energy', 'precise'], scythe: ['heavy'], fist: ['heavy', 'tool'], lance: ['heavy', 'precise'],
+  minigun: ['heavy', 'tool'], sniper: ['precise'], ricochet: ['precise', 'tool'], swarm: ['heavy', 'energy'], tesla: ['energy'],
 };
 for (const id in WEAPON_TAGS) WEAPONS[id].tags = WEAPON_TAGS[id];
 
@@ -314,6 +349,10 @@ export const ENEMIES = {
   sniper:   { name: '狙击虫',   hp: 10,   hpPer: 2.8, dmg: 3, dmgPer: 0.8,  spd: 70,  r: 15, drop: 2,  color: '#5f7fa8', dark: '#1d2b40', ai: 'sniper' },
   burrower: { name: '钻地虫',   hp: 14,   hpPer: 3.6, dmg: 3, dmgPer: 0.7,  spd: 150, r: 16, drop: 2,  color: '#8a6a4a', dark: '#33220f', ai: 'burrow', knockRes: 0.5 },
   elite:    { name: '重甲虫卫', hp: 260,  hpPer: 70,  dmg: 3, dmgPer: 0.7,  spd: 70,  r: 40, drop: 25, color: '#c9a646', dark: '#4f3d0c', ai: 'elite', knockRes: 1, bar: true, noDropScale: true },
+  mantis:   { name: '暗影螳螂', hp: 200,  hpPer: 55,  dmg: 3, dmgPer: 0.7,  spd: 85,  r: 34, drop: 25, color: '#7fc45a', dark: '#25401a', ai: 'mantis', knockRes: 1, bar: true, noDropScale: true },
+  mortar:   { name: '炮击甲虫', hp: 220,  hpPer: 60,  dmg: 3, dmgPer: 0.7,  spd: 60,  r: 36, drop: 25, color: '#7a8aa0', dark: '#1e2633', ai: 'mortar', knockRes: 1, bar: true, noDropScale: true },
+  brood:    { name: '育母虫',   hp: 300,  hpPer: 80,  dmg: 3, dmgPer: 0.7,  spd: 45,  r: 42, drop: 25, color: '#c0708a', dark: '#40162a', ai: 'brood', knockRes: 1, bar: true, noDropScale: true },
+  jelly:    { name: '星核水母', hp: 230,  hpPer: 62,  dmg: 3, dmgPer: 0.7,  spd: 70,  r: 36, drop: 25, color: '#5ec8e6', dark: '#173d4a', ai: 'jelly', knockRes: 1, bar: true, noDropScale: true },
   queen:    { name: '星屑虫后', hp: 6500, hpPer: 0,   dmg: 5, dmgPer: 0,    spd: 65,  r: 62, drop: 0,  color: '#a646bf', dark: '#3a0f4f', ai: 'boss', knockRes: 1, bar: true, boss: true },
   warden:   { name: '熔岩巨甲', hp: 7000, hpPer: 0,   dmg: 6, dmgPer: 0,    spd: 52,  r: 64, drop: 0,  color: '#7a3b2e', dark: '#2a0f0a', ai: 'warden', knockRes: 1, bar: true, boss: true },
   carrier:  { name: '虫群母舰', hp: 5500, hpPer: 0,   dmg: 5, dmgPer: 0,    spd: 80,  r: 58, drop: 0,  color: '#4f6b4a', dark: '#16241a', ai: 'carrier', knockRes: 1, bar: true, boss: true },
@@ -334,6 +373,8 @@ export const SPAWN_TABLE = [
 ];
 /* 精英波：波次 → 精英数量 */
 export const ELITE_WAVES = { 5: 1, 10: 2, 15: 2, 18: 3 };
+/* 精英种类：每个精英位从中随机挑选（同一波尽量不重复） */
+export const ELITE_TYPES = ['elite', 'mantis', 'mortar', 'brood', 'jelly'];
 
 /* ---------------- 模式 ----------------
  * 正常模式：第 1~20 波，第 20 波击败星屑虫后即通关。

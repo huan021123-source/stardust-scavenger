@@ -4,13 +4,13 @@
  * ========================================================= */
 import {
   ARENA, MAX_WAVE, MAX_ENEMIES, DIFFICULTIES, BASE_STATS, STAT_DEFS, CHARACTERS, WEAPONS, WEAPON_PRICE_MUL,
-  ITEMS, ENEMIES, SPAWN_TABLE, TIER_COLORS, waveDuration, isBossWave, bossFor, eliteCount, spawnRate, enemyHpMul, enemyDmgMul,
+  ITEMS, ENEMIES, SPAWN_TABLE, TIER_COLORS, ELITE_TYPES, waveDuration, isBossWave, bossFor, eliteCount, spawnRate, enemyHpMul, enemyDmgMul,
   priceMul, dropRate, xpForLevel, setArenaForScreen, setStatus, enemySpdMul,
 } from './data.js';
 import { G } from './state.js';
 import { Sfx } from './audio.js';
 import { vibrate } from './platform.js';
-import { TAU, rand, clamp, pick, tierVal, d2, weightedPick, lerpAngle, angDiff, segDist2 } from './util.js';
+import { TAU, rand, clamp, pick, tierVal, d2, weightedPick, lerpAngle, angDiff, segDist2, shuffle } from './util.js';
 
 let run = null;   // 一局游戏的持久数据
 let W = null;     // 当前这一波的战场
@@ -161,8 +161,16 @@ export function rollShop() {
 }
 
 /* ---------------- 波次流程 ---------------- */
+/* 本波精英：每个精英位随机挑一种，数量不超过种类数时互不重复 */
+function pickElites(n) {
+  const out = [];
+  while (out.length < n) out.push(...shuffle(ELITE_TYPES.slice()));
+  return out.slice(0, n);
+}
+
 export function startWave() {
   const s = run.stats;
+  const elites = pickElites(eliteCount(run.wave) || 0);
   setW({
     demo: false, time: 0, timer: isBossWave(run.wave) ? Infinity : waveDuration(run.wave), groupT: 0.6,
     player: {
@@ -174,10 +182,11 @@ export function startWave() {
     particles: [], texts: [], rings: [], beams: [], turrets: [], healers: [], vortices: [], mines: [], boomQ: [],
     freezeT: 12, drainT: 3,
     waveKills: 0, mineT: 1.5, droneAng: 0, dronePos: [], shake: 0, lastVib: -9,
+    eliteTypes: elites,
     ending: false, endT: 0, eliteDone: false, bossDone: false, bossDead: false, winT: 0, deathT: 0,
     banner: {
       text: run.wave === MAX_WAVE ? '最终波' : (run.endless ? `无尽 · 第 ${run.wave} 波` : `第 ${run.wave} 波`),
-      sub: isBossWave(run.wave) ? `击败${ENEMIES[bossFor(run.wave)].name}！` : (eliteCount(run.wave) ? '精英来袭！' : ''),
+      sub: isBossWave(run.wave) ? `击败${ENEMIES[bossFor(run.wave)].name}！` : (elites.length ? `精英来袭：${[...new Set(elites)].map(t => ENEMIES[t].name).join('、')}` : ''),
       t: 2.2,
     },
   });
@@ -443,7 +452,8 @@ function updateSpawns(dt) {
   const elites = eliteCount(w);
   if (elites && !W.eliteDone && W.time > 4) {
     W.eliteDone = true;
-    for (let i = 0; i < elites; i++) { const pos = randomSpawnPos(380); addMarker(pos.x, pos.y, 'elite', 1.8); }
+    const types = W.eliteTypes || pickElites(elites);
+    for (let i = 0; i < elites; i++) { const pos = randomSpawnPos(380); addMarker(pos.x, pos.y, types[i] || 'elite', 1.8); }
     Sfx.play('boss', 0);
   }
   W.groupT -= dt;
@@ -667,6 +677,76 @@ function updateEnemies(dt) {
         if (e.cd <= 0) { e.cd = 3.2; radial(e, 12, 190, Math.max(1, Math.ceil(e.dmg * 0.7)), rand(0, TAU), '#ffd740'); }
         break;
       }
+      case 'mantis': {   // 暗影螳螂：红线预警后连续冲锋 3 次
+        if (e.state === 'move') {
+          vx = ux * spd; vy = uy * spd;
+          e.cd -= dt;
+          if (e.cd <= 0 && d < 420) { e.state = 'aim'; e.st = 0.6; e.cx = ux; e.cy = uy; e.dashN = 3; }
+        } else if (e.state === 'aim') {
+          e.st -= dt;
+          if (e.st > 0.25) { e.cx = ux; e.cy = uy; }               // 最后 0.25 秒锁定方向
+          if (e.st <= 0) { e.state = 'dash'; e.st = 0.28; Sfx.play('melee', 0.05); }
+        } else {
+          vx = e.cx * 760 * slowF; vy = e.cy * 760 * slowF;
+          e.st -= dt;
+          if (e.st <= 0) {
+            if (--e.dashN > 0) { e.state = 'aim'; e.st = 0.4; e.cx = ux; e.cy = uy; }
+            else { e.state = 'move'; e.cd = rand(3, 4); }
+          }
+        }
+        break;
+      }
+      case 'mortar': {   // 炮击甲虫：保持距离，向玩家周围砸下 3 发炮弹（红圈预警）
+        if (d > 430) { vx = ux * spd; vy = uy * spd; }
+        else if (d < 300) { vx = -ux * spd; vy = -uy * spd; }
+        else { vx = -uy * spd * 0.6 * e.dirSign; vy = ux * spd * 0.6 * e.dirSign; }
+        e.cd -= dt;
+        if (e.cd <= 0 && !p.dead) {
+          e.cd = rand(2.8, 3.4);
+          for (let k = 0; k < 3; k++) {
+            const ox = k ? rand(-130, 130) : 0, oy = k ? rand(-130, 130) : 0;
+            W.hazards.push({ x: clamp(p.x + ox, 30, ARENA.w - 30), y: clamp(p.y + oy, 30, ARENA.h - 30), r: 72, t: 1.2 + k * 0.15, max: 1.2 + k * 0.15, dmg: e.dmg });
+          }
+          W.rings.push({ x: e.x, y: e.y, r: e.r * 0.5, maxR: e.r + 22, life: 0.25, max: 0.25, color: '#ffb74d', width: 4 });
+          Sfx.play('rocket', 0.05);
+        }
+        break;
+      }
+      case 'brood': {    // 育母虫：慢慢逼近，定期产下小虫，并朝玩家喷出扇形酸液
+        vx = ux * spd; vy = uy * spd;
+        e.cd -= dt;
+        if (e.cd <= 0) {
+          e.cd = 4;
+          if (W.enemies.length + W.newEnemies.length < MAX_ENEMIES) {
+            for (let k = 0; k < 3; k++) spawnEnemy(k ? 'mini' : 'crawler', e.x + rand(-40, 40), e.y + rand(-40, 40), { dropChance: 0.3 });
+            W.rings.push({ x: e.x, y: e.y, r: e.r, maxR: e.r + 34, life: 0.3, max: 0.3, color: e.d.color, width: 3 });
+          }
+        }
+        e.cd2 -= dt;
+        if (e.cd2 <= 0 && d < 520 && !p.dead) {
+          e.cd2 = 2.8;
+          const a = Math.atan2(uy, ux), bd = Math.max(1, Math.ceil(e.dmg * 0.7));
+          for (let k = -2; k <= 2; k++) fireEnemyBullet(e.x + ux * e.r, e.y + uy * e.r, a + k * 0.22, 200, bd, 8, '#b6ff5c');
+          Sfx.play('eshoot');
+        }
+        break;
+      }
+      case 'jelly': {    // 星核水母：绕着玩家漂浮，持续放出三臂螺旋弹幕，每 5 秒停一下换方向
+        if (d > 330) { vx = ux * spd; vy = uy * spd; }
+        else if (d < 220) { vx = -ux * spd; vy = -uy * spd; }
+        else { vx = -uy * spd * 0.7 * e.dirSign; vy = ux * spd * 0.7 * e.dirSign; }
+        e.cd -= dt;
+        if (e.cd <= -1.2) { e.cd = 3.8; e.dirSign = -e.dirSign; }   // 发射 3.8 秒，停 1.2 秒
+        if (e.cd > 0) {
+          e.spiralT -= dt;
+          if (e.spiralT <= 0) {
+            e.spiralT = 0.17; e.spa += 0.33 * e.dirSign;
+            const bd = Math.max(1, Math.ceil(e.dmg * 0.6));
+            for (let k = 0; k < 3; k++) { const b = fireEnemyBullet(e.x, e.y, e.spa + k * TAU / 3, 150, bd, 7, '#7fe9ff'); if (b) b.life = 4.5; }
+          }
+        }
+        break;
+      }
       case 'boss': {
         const v = bossAI(e, dt, ux, uy, slowF);
         vx = v[0]; vy = v[1];
@@ -852,10 +932,10 @@ function killEnemy(e) {
   }
   const lf = Math.max(0, 1 + run.stats.luck / 100);
   if (Math.random() < 0.012 * lf) spawnPickup(e.x, e.y, 'battery');
-  if (e.type === 'elite' || Math.random() < 0.005 * lf * (run.char.crateMul || 1)) spawnPickup(e.x, e.y, 'crate');
+  if ((e.d.bar && !e.d.boss) || Math.random() < 0.005 * lf * (run.char.crateMul || 1)) spawnPickup(e.x, e.y, 'crate');
   if (e.d.split) for (let k = 0; k < e.d.split; k++) spawnEnemy('mini', e.x + rand(-14, 14), e.y + rand(-14, 14));
   if (run.special.boom && Math.random() < 0.15 * run.special.boom) W.boomQ.push({ x: e.x, y: e.y });
-  if (e.type === 'elite') { W.shake = 10; burst(e.x, e.y, '#fff3c4', 30, 320); }
+  if (e.d.bar && !e.d.boss) { W.shake = 10; burst(e.x, e.y, '#fff3c4', 30, 320); }
   if (e.d.boss) {
     W.bossDead = true; W.winT = 3.2; W.shake = 18;
     for (const o of W.enemies) if (!o.dead) { o.dead = true; burst(o.x, o.y, o.d.color, 6, 150); }
@@ -870,6 +950,8 @@ function killEnemy(e) {
 
 function hitWithWeapon(e, def, tier, dx, dy, mul) {
   const crit = Math.random() * 100 < critChance(def);
+  if (def.bigBonus && e.d.bar) mul *= 1 + def.bigBonus;
+  if (def.leech && Math.random() * 100 < def.leech) { const p = W.player; if (!p.dead && p.hp < run.stats.maxHp) heal(1); }
   let dmg = weaponDamage(def, tier) * mul;
   if (crit) dmg *= critMult(def);
   damageEnemy(e, Math.max(1, Math.round(dmg)), { crit, kx: dx * def.knock, ky: dy * def.knock, lifesteal: true });
@@ -945,6 +1027,7 @@ function startMelee(w, def, target, range) {
   const dist = Math.hypot(target.x - w.bx, target.y - w.by);
   w.aim = ang;
   w.atk = { t: 0, dur: def.thrust, ang, reach: clamp(dist + target.r * 0.3, 30, range), hit: new Set(), peaked: false, px: w.bx, py: w.by };
+  if (def.sweep) { w.atk.reach = range; w.atk.sweep = def.sweep; w.atk.dir = Math.random() < 0.5 ? 1 : -1; w.atk.cur = ang - def.sweep / 2 * w.atk.dir; }
   Sfx.play('melee');
 }
 
@@ -952,6 +1035,24 @@ function updateMelee(w, def, dt) {
   const a = w.atk;
   a.t += dt;
   const f = Math.min(1, a.t / a.dur);
+  if (a.sweep) {                                                  // 横扫：武器伸到最长，从一侧扫到另一侧
+    const k = f * f * (3 - 2 * f);
+    a.cur = a.ang + (k - 0.5) * a.sweep * a.dir;
+    w.ext = Math.min(1, Math.sin(f * Math.PI) * 2.2);
+    const cx = Math.cos(a.cur), cy = Math.sin(a.cur), reach = a.reach * w.ext;
+    const tx = w.bx + cx * reach, ty = w.by + cy * reach;
+    for (const e of W.enemies) {
+      if (e.dead || e.hidden || a.hit.has(e)) continue;
+      const lim = def.hitR + e.r;
+      if (segDist2(e.x, e.y, w.bx, w.by, tx, ty) < lim * lim) {
+        a.hit.add(e);
+        const dl = Math.hypot(e.x - w.bx, e.y - w.by) || 1;
+        meleeHit(e, def, w.tier, (e.x - w.bx) / dl, (e.y - w.by) / dl);
+      }
+    }
+    if (f >= 1) { w.atk = null; w.ext = 0; }
+    return;
+  }
   const ext = f < 0.45 ? 1 - Math.pow(1 - f / 0.45, 2) : 1 - Math.pow((f - 0.45) / 0.55, 2);
   w.ext = ext;
   const cx = Math.cos(a.ang), cy = Math.sin(a.ang);
@@ -979,13 +1080,21 @@ function updateMelee(w, def, dt) {
       const lim = def.hitR + e.r;
       if (segDist2(e.x, e.y, a.px, a.py, tx, ty) < lim * lim) {
         a.hit.add(e);
-        hitWithWeapon(e, def, w.tier, cx, cy, 1);
-        sparks(e.x - cx * e.r * 0.6, e.y - cy * e.r * 0.6, def.color, 4);
+        meleeHit(e, def, w.tier, cx, cy);
       }
     }
   }
   a.px = tx; a.py = ty;
   if (f >= 1) { w.atk = null; w.ext = 0; }
+}
+
+/* 近战命中：伤害 + 各武器特效（击晕 / 灼烧） */
+function meleeHit(e, def, tier, cx, cy) {
+  hitWithWeapon(e, def, tier, cx, cy, 1);
+  sparks(e.x - cx * e.r * 0.6, e.y - cy * e.r * 0.6, def.color, 4);
+  if (e.dead) return;
+  if (def.stun) { e.slow = Math.max(e.slow, def.stun); e.slowAmt = e.d.bar ? Math.max(e.slowAmt, 0.5) : 1; }
+  if (def.burn) { e.burnDmg = Math.max(e.burn > 0 ? e.burnDmg : 0, weaponDamage(def, tier) * def.burn); e.burn = 2; }
 }
 
 function fireRanged(w, def, target, range) {
@@ -994,17 +1103,20 @@ function fireRanged(w, def, target, range) {
   const multi = run.special.multishot || 0;
   w.aim = ang; w.recoil = 1;
   if (P.hitscan) { fireRail(w, def, ang, range, multi); return; }
+  if (P.tesla) { fireTesla(w, def, range, tierVal(P.tesla, w.tier) + multi); return; }
   const count = (tierVal(P.count, w.tier) || 1) + multi;
   const spread = P.spread != null ? P.spread : 0.12 * (count - 1);
   for (let i = 0; i < count; i++) {
     let a = ang;
     if (count > 1) a = ang - spread / 2 + spread * i / (count - 1) + (P.spread ? rand(-0.05, 0.05) : 0);
+    if (P.jitter) a += rand(-P.jitter, P.jitter);
     W.bullets.push({
       x: w.bx + Math.cos(a) * 12, y: w.by + Math.sin(a) * 12,
       vx: Math.cos(a) * P.speed, vy: Math.sin(a) * P.speed, spd: P.speed,
       def, tier: w.tier, pierce: P.pierce || 0, maxDist: range * (P.spread ? 1.0 : 1.12) + 10, dist: 0,
       r: P.size || 4, hit: new Set(), color: def.color,
-      kind: P.boomerang ? 'disc' : P.explode ? 'rocket' : P.flame ? 'flame' : P.singularity ? 'sing' : 'bullet',
+      kind: P.boomerang ? 'disc' : P.homing ? 'missile' : P.explode ? 'rocket' : P.flame ? 'flame' : P.singularity ? 'sing' : 'bullet',
+      homing: P.homing || 0, bounce: tierVal(P.bounce, w.tier) || 0,
       burn: P.burn || 0, sing: tierVal(P.singularity, w.tier) || 0,
       explode: (tierVal(P.explode, w.tier) || 0) * (run.char.explodeMul || 1), chain: tierVal(P.chain, w.tier) || 0, slow: tierVal(P.slow, w.tier) || 0,
       rot: 0, back: false, trailT: 0,
@@ -1012,6 +1124,24 @@ function fireRanged(w, def, target, range) {
   }
   sparks(w.bx + Math.cos(ang) * 16, w.by + Math.sin(ang) * 16, def.color, 2);
   Sfx.play(P.explode || P.singularity ? 'rocket' : 'shoot');
+}
+
+/* 特斯拉线圈：同时电击射程内最近的 n 个敌人 */
+function fireTesla(w, def, range, n) {
+  const list = [];
+  for (const e of W.enemies) {
+    if (e.dead || e.hidden || e.spawnT > 0.15) continue;
+    const dd = d2(w.bx, w.by, e.x, e.y), lim = range + e.r;
+    if (dd < lim * lim) list.push([dd, e]);
+  }
+  list.sort((a, b) => a[0] - b[0]);
+  for (const [, e] of list.slice(0, n)) {
+    W.beams.push({ x1: w.bx, y1: w.by, x2: e.x, y2: e.y, life: 0.18, max: 0.18, color: '#b3bcff', width: 2.6, zig: true });
+    const dl = Math.sqrt(d2(w.bx, w.by, e.x, e.y)) || 1;
+    hitWithWeapon(e, def, w.tier, (e.x - w.bx) / dl, (e.y - w.by) / dl, 1);
+  }
+  sparks(w.bx, w.by, def.color, 4);
+  Sfx.play('zap', 0.05);
 }
 
 function fireRail(w, def, ang, range, multi) {
@@ -1098,11 +1228,20 @@ function updateBullets(dt) {
         b.vx = dx / dd * b.spd * 1.15; b.vy = dy / dd * b.spd * 1.15;
         if (dd < p.r + 10 || b.dist > b.maxDist * 4) { b.dead = true; continue; }
       }
-    } else if (b.kind === 'rocket') {
+    } else if (b.kind === 'rocket' || b.kind === 'missile') {
+      if (b.homing) {                                             // 追踪：转向最近的敌人
+        const t = nearestEnemy(b.x, b.y, 320);
+        if (t) {
+          const cur = Math.atan2(b.vy, b.vx), want = Math.atan2(t.y - b.y, t.x - b.x);
+          const na = cur + clamp(angDiff(cur, want), -b.homing * dt, b.homing * dt);
+          b.vx = Math.cos(na) * b.spd; b.vy = Math.sin(na) * b.spd;
+        }
+      }
       b.trailT -= dt;
       if (b.trailT <= 0 && W.particles.length < (G.fxLevel ? 220 : 600)) {
-        b.trailT = 0.025;
-        W.particles.push({ x: b.x - b.vx * 0.02, y: b.y - b.vy * 0.02, vx: rand(-20, 20), vy: rand(-20, 20), life: 0.5, max: 0.5, size: rand(4, 6), color: '#c9bfd6', drag: 2, kind: 'smoke' });
+        b.trailT = b.kind === 'missile' ? 0.04 : 0.025;
+        const sz = b.kind === 'missile' ? rand(2.5, 4) : rand(4, 6), lf = b.kind === 'missile' ? 0.35 : 0.5;
+        W.particles.push({ x: b.x - b.vx * 0.02, y: b.y - b.vy * 0.02, vx: rand(-20, 20), vy: rand(-20, 20), life: lf, max: lf, size: sz, color: '#c9bfd6', drag: 2, kind: 'smoke' });
       }
     }
     b.x += b.vx * dt; b.y += b.vy * dt; b.dist += b.spd * dt;
@@ -1131,6 +1270,21 @@ function updateBullets(dt) {
       if (b.burn && !e.dead) { e.burnDmg = Math.max(e.burn > 0 ? e.burnDmg : 0, weaponDamage(b.def, b.tier) * b.burn); e.burn = 2; }
       if (b.chain) chainFrom(e, b);
       sparks(b.x, b.y, b.color, 3);
+      if (b.bounce > 0) {                                         // 弹射：转向附近另一个没打过的敌人
+        let nb = null, bd = 260 * 260;
+        for (const o of W.enemies) {
+          if (o.dead || o.hidden || b.hit.has(o)) continue;
+          const dd = d2(b.x, b.y, o.x, o.y);
+          if (dd < bd) { bd = dd; nb = o; }
+        }
+        if (nb) {
+          b.bounce--;
+          const dl = Math.sqrt(bd) || 1;
+          b.vx = (nb.x - b.x) / dl * b.spd; b.vy = (nb.y - b.y) / dl * b.spd;
+          b.dist = 0; b.maxDist = 300;
+          break;
+        }
+      }
       if (b.pierce-- <= 0) { b.dead = true; break; }
     }
   }

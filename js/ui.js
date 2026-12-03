@@ -99,6 +99,8 @@ export const UNLOCKS = [
   { id: 'w:flamer',      ...clearWith('furnace') },
   { id: 'i:chrono',      ...clearWith('medic') },
   { id: 'w:singularity', ...clearWith('shade') },
+  { id: 'w:swarm',       ...clearWith('bastion') },
+  { id: 'w:tesla',       ...clearWith('quantum') },
 ];
 const UNLOCK_BY_ID = Object.fromEntries(UNLOCKS.map(u => [u.id, u]));
 function unlockDone(u, r) { const [a, b] = u.prog(r); return a >= b; }
@@ -844,7 +846,7 @@ function drawUnlocks() {
 const HELP = [
   ['移动', '手指按住屏幕任意位置拖动（电脑上用 WASD / 方向键）'],
   ['攻击', '全自动，每把武器各自瞄准射程内最近的敌人'],
-  ['波次', '撑到倒计时结束即过关，共 20 波；第 5 / 10 / 15 / 18 波有精英，第 20 波要击败星屑虫后'],
+  ['波次', '撑到倒计时结束即过关，共 20 波；第 5 / 10 / 15 / 18 波有精英（5 种精英随机出现），第 20 波要击败星屑虫后'],
   ['新敌人', '自爆虫靠近会闪烁后爆炸；狙击虫亮红色激光时快躲开；钻地虫在地下打不到，会从脚边钻出'],
   ['无尽', '通关后可以带着当前构筑继续挑战无尽模式，每 5 波出精英，每 10 波轮流出现三个首领'],
   ['解锁', '共 24 个角色，一半需要解锁；强力武器 / 道具要用指定角色通关才会出现在商店。标题页的「解锁图鉴」里能看到全部条件和进度'],
@@ -1900,6 +1902,7 @@ function drawBoot(dt, t) {
   if (!boot.on) return;
   const g = G.ctx, VW = G.VW, VH = G.VH, cx = VW / 2;
   if (boot.t0 < 0) boot.t0 = t;
+  dt = Math.min(0.25, Math.max(0, t - (boot.lt == null ? t : boot.lt))); boot.lt = t;   // 用真实时间，卡顿 / 后台降帧时也能按时进入
   const el = t - boot.t0, target = loadProgress();
   boot.p += (target - boot.p) * Math.min(1, dt * 8);
   if (target >= 1 && target - boot.p < 0.01) boot.p = 1;
