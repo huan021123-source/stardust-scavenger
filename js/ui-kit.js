@@ -3,7 +3,7 @@
  *  即时模式：每帧重新绘制界面，同时登记可点击区域（按 key 匹配按下与抬起）。
  * ========================================================= */
 import { G } from './state.js';
-import { FONT } from './platform.js';
+import { FONT, createOffscreenCanvas } from './platform.js';
 import { rr } from './util.js';
 import { drawIcon } from './icons.js';
 
@@ -107,14 +107,33 @@ export function segLine(segs, x, y, size, maxW = Infinity, weight = 400) {
 }
 
 /* ---------- 图形 ---------- */
-export function dustIcon(x, y, s) {
-  const g = G.ctx;
-  g.save();
-  g.translate(x, y); g.rotate(Math.PI / 4);
-  g.fillStyle = '#56f0d2'; g.fillRect(-s / 2, -s / 2, s, s);
-  g.fillStyle = '#e3fff9'; g.fillRect(-s / 2, -s / 2, s / 2, s / 2);
-  g.restore();
+/* 星屑晶体：四个切面不同明暗 + 深色描边 + 高光，只画一次缓存成贴图（宽 : 高 = 20 : 28） */
+let gem = null;
+export function gemTex() {
+  if (gem) return gem;
+  const S = 4;                                   // 画成 4 倍，缩小显示时边缘干净
+  gem = createOffscreenCanvas(24 * S, 32 * S);
+  const g = gem.getContext('2d');
+  g.translate(12 * S, 16 * S); g.scale(S, S);
+  const T = [0, -14], L = [-10, -4], R = [10, -4], B = [0, 14], M = [1.5, -3];
+  const face = (pts, c) => { g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (const q of pts.slice(1)) g.lineTo(q[0], q[1]); g.closePath(); g.fillStyle = c; g.fill(); };
+  g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(T[0], T[1]); g.lineTo(R[0], R[1]); g.lineTo(B[0], B[1]); g.lineTo(L[0], L[1]); g.closePath();
+  g.lineWidth = 3.2; g.strokeStyle = '#0d3f44'; g.stroke();
+  face([T, L, M], '#c9fff2'); face([T, M, R], '#6ff5da');
+  face([L, M, B], '#35cdb3'); face([M, R, B], '#1b958d');
+  g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 0.8;
+  g.beginPath(); g.moveTo(L[0], L[1]); g.lineTo(M[0], M[1]); g.lineTo(R[0], R[1]); g.moveTo(M[0], M[1]); g.lineTo(B[0], B[1]); g.stroke();
+  g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(-1.5, -11); g.lineTo(-6.5, -4.5); g.lineTo(-4.2, -4.5); g.closePath(); g.fill();
+  return gem;
 }
+/* 以 (x, y) 为中心、高 s*1.4 画一颗星屑（s 与旧版方块边长相当） */
+export function drawGem(g, x, y, s, rot = 0) {
+  const h = s * 1.55, w = h * 24 / 32;
+  if (rot) { g.save(); g.translate(x, y); g.rotate(rot); g.drawImage(gemTex(), -w / 2, -h / 2, w, h); g.restore(); }
+  else g.drawImage(gemTex(), x - w / 2, y - h / 2, w, h);
+}
+export function dustIcon(x, y, s) { drawGem(G.ctx, x, y, s * 1.05); }
 export function panel(x, y, w, h, o = {}) {
   const g = G.ctx;
   g.fillStyle = o.fill || C.panel;

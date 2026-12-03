@@ -339,7 +339,7 @@ function heal(n) {
   if (p.dead || p.hp >= max) return;
   const v = Math.min(n, max - p.hp);
   p.hp += v;
-  addText(p.x + rand(-8, 8), p.y - 30, '+' + Math.round(v), '#7CFFB2', 14);
+  addText(p.x + rand(-8, 8), p.y - 30, '+' + Math.round(v), '#7CFFB2', 15, 0.8, 'heal');
 }
 
 function hurtPlayer(dmg, src) {
@@ -361,7 +361,7 @@ function hurtPlayer(dmg, src) {
   const amount = Math.max(1, Math.round(dmg * armorMult(s.armor)));
   p.hp -= amount; p.iframe = 0.45; p.hurtT = 0.2;
   W.shake = Math.max(W.shake, 7);
-  addText(p.x, p.y - 30, '-' + amount, '#ff5252', 19);
+  addText(p.x, p.y - 30, '-' + amount, '#ff5252', 21, 0.85, 'hurt');
   Sfx.play('hurt');
   burst(p.x, p.y, '#ff6b6b', 8, 160);
   if (G.settings.vibrate && W.time - W.lastVib > 0.25) { W.lastVib = W.time; vibrate(); }
@@ -811,7 +811,7 @@ function damageEnemy(e, dmg, o = {}) {
     const kr = 1 - (e.d.knockRes || 0);
     e.kx += o.kx * 25 * kr; e.ky += o.ky * 25 * kr;
   }
-  if (G.settings.dmgNums) addText(e.x + rand(-8, 8), e.y - e.r - 4, String(dmg), o.crit ? '#ffd54f' : o.burn ? '#ffab66' : '#ffffff', o.crit ? 21 : o.burn ? 12 : 15);
+  if (G.settings.dmgNums) addText(e.x + rand(-8, 8), e.y - e.r - 4, String(dmg), o.crit ? '#ffd54f' : o.burn ? '#ffab66' : '#ffffff', o.crit ? 22 : o.burn ? 12 : 15, o.crit ? 0.9 : 0.7, o.crit ? 'crit' : o.burn ? 'burn' : 'dmg');
   if (o.lifesteal) tryLifesteal();
   if (!o.burn) Sfx.play('hit');
   if (e.hp <= 0) killEnemy(e);
@@ -1277,6 +1277,7 @@ function collect(k, silent) {
     gainXP(k.v);
     if (!silent) {
       Sfx.play('pickup');
+      if (!G.fxLevel && W.particles.length < 500) sparks(W.player.x + rand(-6, 6), W.player.y - 4, Math.random() < 0.5 ? '#56f0d2' : '#d9fff7', 1);
       if (run.special.pickupHeal && Math.random() < 0.08 * run.special.pickupHeal) heal(1);
     }
   } else if (k.kind === 'battery') {
@@ -1325,9 +1326,11 @@ function puff(x, y, color, r, n = 3) {
     W.particles.push({ x: x + Math.cos(a) * r * 0.3, y: y + Math.sin(a) * r * 0.3, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 15, life: l, max: l, size: r * rand(0.5, 0.8), color, drag: 3, kind: 'puff' });
   }
 }
-function addText(x, y, s, color, size, life = 0.75) {
+/* 飘字 kind：dmg 普通伤害 / crit 暴击 / burn 灼烧 / hurt 玩家受伤 / heal 回血 / 其余为提示文字 */
+function addText(x, y, s, color, size, life = 0.75, kind = 'msg') {
   if (W.texts.length > (G.fxLevel ? 50 : 120)) W.texts.shift();
-  W.texts.push({ x, y, s, color, size, life, max: life });
+  const up = kind === 'crit' ? 150 : kind === 'burn' ? 50 : kind === 'msg' ? 60 : 110;
+  W.texts.push({ x, y, s, color, size, life, max: life, kind, vx: kind === 'msg' ? 0 : rand(-30, 30), vy: -up });
 }
 function updateEffects(dt) {
   for (const q of W.particles) {
@@ -1336,7 +1339,7 @@ function updateEffects(dt) {
     q.vx *= f; q.vy *= f; q.x += q.vx * dt; q.y += q.vy * dt;
   }
   W.particles = W.particles.filter(q => q.life > 0);
-  for (const t of W.texts) { t.life -= dt; t.y -= 38 * dt; }
+  for (const t of W.texts) { t.life -= dt; t.x += t.vx * dt; t.y += t.vy * dt; const f = Math.exp(-5 * dt); t.vx *= f; t.vy = t.vy * f - 6 * dt; }
   W.texts = W.texts.filter(t => t.life > 0);
   for (const r of W.rings) r.life -= dt;
   W.rings = W.rings.filter(r => r.life > 0);

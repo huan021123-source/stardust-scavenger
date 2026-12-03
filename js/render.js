@@ -7,7 +7,7 @@ import { createOffscreenCanvas, isMini, FONT } from './platform.js';
 import { Sfx } from './audio.js';
 import { pauseGame } from './core.js';
 import { TAU, rand, clamp, mulberry32, rr, circ, ell } from './util.js';
-import { textStroke, region, isPressed, dustIcon, icon } from './ui-kit.js';
+import { textStroke, region, isPressed, dustIcon, icon, drawGem } from './ui-kit.js';
 import { sprite, frameIndex, drawFrame, weaponSprite, drawWeapon } from './sprites.js';
 
 let ctx = null, W = null, run = null;
@@ -215,19 +215,31 @@ function drawMarkers() {
 }
 
 function drawPickups() {
+  if (!G.fxLevel) {                              // 星屑的地面辉光（统一叠加一遍）
+    ctx.globalCompositeOperation = 'lighter';
+    for (const k of W.pickups) if (k.kind === 'dust') glow(k.x, k.y - 3, 9 + Math.min(k.v, 6) * 1.6, '#56f0d2', 0.45);
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  }
   for (const k of W.pickups) {
     const by = Math.sin(W.time * 4 + k.bob) * 2;
     if (k.kind === 'dust') {
-      const s = 4.5 + Math.min(k.v, 6) * 0.9;
-      ctx.save();
-      ctx.translate(k.x, k.y + by);
-      ctx.globalAlpha = 0.25; ctx.fillStyle = '#56f0d2';
-      circ(ctx, 0, 0, s * 2); ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.rotate(Math.PI / 4 + Math.sin(W.time * 2 + k.bob) * 0.2);
-      ctx.fillStyle = '#56f0d2'; ctx.fillRect(-s / 2, -s / 2, s, s);
-      ctx.fillStyle = '#d9fff7'; ctx.fillRect(-s / 2, -s / 2, s / 2, s / 2);
-      ctx.restore();
+      const s = 6 + Math.min(k.v, 6) * 1.1;
+      const lift = k.mag ? 0 : 3 + by;             // 浮在地面上方，下面一块影子
+      if (!k.mag) { ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ell(ctx, k.x, k.y + s * 0.55, s * 0.45, s * 0.16); ctx.fill(); }
+      if (k.mag && !G.fxLevel) {                   // 被吸走时拖一条光尾
+        const sp = Math.min(1, k.sp / 900), dx = W.player.x - k.x, dy = W.player.y - k.y, dd = Math.hypot(dx, dy) || 1;
+        ctx.strokeStyle = 'rgba(86,240,210,0.45)'; ctx.lineWidth = s * 0.45; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(k.x, k.y); ctx.lineTo(k.x - dx / dd * s * 2.2 * sp, k.y - dy / dd * s * 2.2 * sp); ctx.stroke();
+      }
+      const tw = Math.sin(W.time * 3 + k.bob);
+      drawGem(ctx, k.x, k.y - lift, s, tw * 0.18);
+      if (k.v >= 3) drawGem(ctx, k.x + s * 0.55, k.y - lift + s * 0.3, s * 0.6, 0.5 - tw * 0.1);   // 大块星屑旁边多一颗小晶体
+      const sh = (W.time * 0.8 + k.bob * 0.37) % 2.2;                                              // 偶尔闪一下星光
+      if (sh < 0.25 && !G.fxLevel) {
+        const a = Math.sin(sh / 0.25 * Math.PI), cx = k.x - s * 0.2, cy = k.y - lift - s * 0.45, L = s * 0.9 * a;
+        ctx.strokeStyle = 'rgba(255,255,255,' + a.toFixed(2) + ')'; ctx.lineWidth = 1.4; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(cx - L, cy); ctx.lineTo(cx + L, cy); ctx.moveTo(cx, cy - L); ctx.lineTo(cx, cy + L); ctx.stroke();
+      }
     } else if (k.kind === 'battery') {
       ctx.save(); ctx.translate(k.x, k.y + by);
       ctx.fillStyle = 'rgba(124,255,178,0.25)'; circ(ctx, 0, 0, 16); ctx.fill();
@@ -1520,18 +1532,49 @@ function drawRings() {
   ctx.globalAlpha = 1;
 }
 
+/* 飘字：先弹大再回落，带深色描边和向下的投影（像贴纸一样有厚度）
+ * 暴击 = 金色渐变 + 背后星芒；玩家受伤 = 红字抖动；回血 = 绿字带光；灼烧 = 小号橙字 */
+const TEXT_EDGE = { crit: '#4a1d00' };     // 其余统一用近黑描边，彩色字才显得清楚
 function drawTexts() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
+  const fx = !G.fxLevel;
   for (const t of W.texts) {
-    const age = t.max - t.life;
-    const pop = age < 0.1 ? 1 + (0.1 - age) * 4 : 1;
-    ctx.globalAlpha = Math.min(1, t.life / 0.3);
-    ctx.font = `800 ${Math.round(t.size * pop)}px ${FONT}`;
-    ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(15,8,25,0.85)';
-    ctx.strokeText(t.s, t.x, t.y);
-    ctx.fillStyle = t.color;
-    ctx.fillText(t.s, t.x, t.y);
+    const age = t.max - t.life, k = t.kind;
+    const pop = k === 'msg' ? (age < 0.1 ? 1 + (0.1 - age) * 4 : 1)
+      : age < 0.08 ? 0.5 + age / 0.08 * (k === 'crit' ? 1.0 : 0.75)       // 弹出：先放大
+      : age < 0.2 ? (k === 'crit' ? 1.5 : 1.25) - (age - 0.08) / 0.12 * (k === 'crit' ? 0.5 : 0.25) : 1;
+    const fade = Math.min(1, t.life / 0.25);
+    const size = Math.round(t.size * pop * (0.85 + 0.15 * fade));
+    let x = t.x, y = t.y;
+    if (k === 'hurt' && age < 0.25) x += Math.sin(age * 90) * 3 * (1 - age / 0.25);
+    ctx.globalAlpha = fade;
+    if (k === 'crit' && fx && age < 0.35) {        // 暴击星芒
+      const r = size * (0.9 + age * 2), a = 1 - age / 0.35;
+      ctx.globalCompositeOperation = 'lighter';
+      glow(x, y, r * 1.2, '#ffb347', 0.7 * a * fade);
+      ctx.strokeStyle = 'rgba(255,240,180,' + (0.8 * a * fade).toFixed(2) + ')'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let i = 0; i < 4; i++) { const an = i * Math.PI / 4 + 0.3; ctx.moveTo(x + Math.cos(an) * r * 0.5, y + Math.sin(an) * r * 0.5); ctx.lineTo(x + Math.cos(an) * r, y + Math.sin(an) * r); ctx.moveTo(x - Math.cos(an) * r * 0.5, y - Math.sin(an) * r * 0.5); ctx.lineTo(x - Math.cos(an) * r, y - Math.sin(an) * r); }
+      ctx.stroke();
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = fade;
+    }
+    if (k === 'heal' && fx) { ctx.globalCompositeOperation = 'lighter'; glow(x, y, size * 1.1, '#3dff9a', 0.35 * fade); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = fade; }
+    ctx.font = `900 ${size}px ${FONT}`;
+    const edge = TEXT_EDGE[k] || '#150b22';
+    const lw = Math.max(3, size * 0.22);
+    if (fx) { ctx.fillStyle = edge; ctx.strokeStyle = edge; ctx.lineWidth = lw; ctx.strokeText(t.s, x, y + size * 0.12); }   // 投影
+    ctx.lineWidth = lw; ctx.strokeStyle = edge; ctx.strokeText(t.s, x, y);
+    if (k === 'crit') {
+      const gr = ctx.createLinearGradient(0, y - size / 2, 0, y + size / 2);
+      gr.addColorStop(0, '#fff6c2'); gr.addColorStop(0.5, '#ffd54f'); gr.addColorStop(1, '#ff8f1f');
+      ctx.fillStyle = gr;
+    } else ctx.fillStyle = t.color;
+    ctx.fillText(t.s, x, y);
+    if (k === 'dmg' || k === 'crit') {            // 字顶上一道细高光
+      ctx.save(); ctx.beginPath(); ctx.rect(x - size * 3, y - size, size * 6, size * 0.62); ctx.clip();
+      ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fillText(t.s, x, y); ctx.restore();
+    }
   }
   ctx.globalAlpha = 1;
 }
