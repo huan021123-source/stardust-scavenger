@@ -1,7 +1,7 @@
 /* =========================================================
  *  星屑拾荒者 · 战场渲染与 HUD
  * ========================================================= */
-import { ARENA, MAX_WAVE, TIER_COLORS, WEAPONS, ENEMIES, xpForLevel } from './data.js';
+import { ARENA, MAX_WAVE, TIER_COLORS, WEAPONS, ENEMIES, xpForLevel, waveDuration, CHARACTERS } from './data.js';
 import { G } from './state.js';
 import { createOffscreenCanvas, isMini, FONT } from './platform.js';
 import { Sfx } from './audio.js';
@@ -1736,7 +1736,7 @@ function drawTexts() {
   ctx.globalAlpha = 1;
 }
 
-/* ---------------- 屏幕外提示：精英 / Boss 在画面外时，边缘显示箭头 ---------------- */
+/* ---------------- 屏幕外提示：精英 / 首领在画面外时，边缘显示箭头 ---------------- */
 function drawOffscreen() {
   const Z = G.ZOOM, VW = G.VW, VH = G.VH;
   const list = [];
@@ -1761,84 +1761,177 @@ function drawOffscreen() {
     ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-8, -11); ctx.lineTo(-3, 0); ctx.lineTo(-8, 11); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = 'rgba(12,7,22,0.8)'; ctx.lineWidth = 2; ctx.stroke();
     ctx.restore();
+    const ph = (W.time * 1.5) % 1;                                // 向外扩散的提示圈
+    ctx.globalAlpha = 0.5 * (1 - ph); ctx.strokeStyle = it.c; ctx.lineWidth = 2; circ(ctx, ax, ay, 10 + ph * 16); ctx.stroke();
   }
   ctx.globalAlpha = 1;
 }
 
 /* ---------------- HUD ---------------- */
-function hudBar(x, y, w, h, f, col, bg) {
+/* 立体血条：深色槽 + 渐变填充 + 「残影」（刚掉的血先留着再慢慢缩回）+ 顶部高光 */
+function hudBar(x, y, w, h, f, c1, c2, bg, ghost) {
   f = clamp(f, 0, 1);
-  ctx.fillStyle = 'rgba(0,0,0,0.5)'; rr(ctx, x - 2, y - 2, w + 4, h + 4, (h + 4) / 2); ctx.fill();
-  ctx.fillStyle = bg; rr(ctx, x, y, w, h, h / 2); ctx.fill();
+  const r = h / 2;
+  ctx.fillStyle = 'rgba(0,0,0,0.55)'; rr(ctx, x - 2.5, y - 2.5 + 1.5, w + 5, h + 5, r + 2.5); ctx.fill();
+  ctx.fillStyle = bg; rr(ctx, x, y, w, h, r); ctx.fill();
+  if (ghost != null && ghost > f) { ctx.fillStyle = 'rgba(255,240,240,0.55)'; rr(ctx, x, y, Math.max(h, w * clamp(ghost, 0, 1)), h, r); ctx.fill(); }
   if (f > 0) {
-    ctx.fillStyle = col; rr(ctx, x, y, Math.max(h, w * f), h, h / 2); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.22)'; rr(ctx, x + 3, y + 2, Math.max(0, w * f - 6), h * 0.3, h * 0.15); ctx.fill();
+    const gr = ctx.createLinearGradient(0, y, 0, y + h);
+    gr.addColorStop(0, c1); gr.addColorStop(1, c2);
+    ctx.fillStyle = gr; rr(ctx, x, y, Math.max(h, w * f), h, r); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.28)'; rr(ctx, x + 3, y + 1.5, Math.max(0, w * f - 6), h * 0.32, h * 0.16); ctx.fill();
   }
+  ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(255,255,255,0.14)'; rr(ctx, x, y, w, h, r); ctx.stroke();
 }
 
 function hudButton(key, x, y, s, drawIcon, onTap) {
-  const pr = isPressed(key);
-  ctx.fillStyle = pr ? 'rgba(58,45,106,0.9)' : 'rgba(24,18,42,0.72)';
-  rr(ctx, x, y, s, s, 11); ctx.fill();
-  ctx.strokeStyle = '#57478f'; ctx.lineWidth = 1.5; ctx.stroke();
-  drawIcon(x + s / 2, y + s / 2);
+  const pr = isPressed(key), lip = 3;
+  ctx.fillStyle = 'rgba(10,6,20,0.75)'; rr(ctx, x, y + lip, s, s - lip, 11); ctx.fill();
+  const dy = pr ? lip : 0;
+  const gr = ctx.createLinearGradient(0, y + dy, 0, y + dy + s - lip);
+  gr.addColorStop(0, pr ? 'rgba(70,56,124,0.95)' : 'rgba(52,40,92,0.88)'); gr.addColorStop(1, 'rgba(30,22,54,0.88)');
+  ctx.fillStyle = gr; rr(ctx, x, y + dy, s, s - lip, 11); ctx.fill();
+  ctx.strokeStyle = '#6a58a8'; ctx.lineWidth = 1.5; ctx.stroke();
+  drawIcon(x + s / 2, y + dy + (s - lip) / 2);
   region(key, x - 4, y - 4, s + 8, s + 8, onTap);
 }
 
-function drawHUD() {
-  const s = run.stats, p = W.player, VW = G.VW;
-  // 左上：血条 / 经验 / 星屑
-  const x = 14, y = G.safeTop + 10;
-  const bw = clamp(VW * 0.48, 150, 260);
-  hudBar(x, y, bw, 20, p.hp / s.maxHp, '#ff4d6d', '#4a1626');
-  textStroke(`${Math.max(0, Math.ceil(p.hp))} / ${s.maxHp}`, x + bw / 2, y + 10.5, 13, '#ffffff', 'center');
-  for (let i = 0; i < p.shield; i++) { ctx.fillStyle = '#80deea'; circ(ctx, x + bw + 12 + i * 13, y + 10, 5); ctx.fill(); }
-  const need = xpForLevel(run.level);
-  hudBar(x, y + 27, bw, 8, run.xp / need, '#5ef2a0', '#173426');
-  textStroke(`Lv.${run.level}`, x + bw + 8, y + 31, 12, '#a8ffcf', 'left', 800, 3);
-  dustIcon(x + 8, y + 52, 11);
-  textStroke(String(run.stardust), x + 20, y + 52, 18, '#bffcf0', 'left', 900);
-  if (run.pendingLevels > 0) {
-    ctx.font = `900 18px ${FONT}`;
-    textStroke(`↑${run.pendingLevels}`, x + 28 + ctx.measureText(String(run.stardust)).width, y + 52, 15, '#7CFFB2', 'left', 900);
-  }
-  const leftBottom = y + 64;
+const hudFx = { hp: 1, boss: new WeakMap() };                                 // 残影进度（跨帧平滑）
+function ghostOf(prev, f, dt) { return f >= prev ? f : Math.max(f, prev - dt * 0.6); }
 
-  // 右上：暂停 / 静音按钮（避开小游戏右上角胶囊），下面是波次和倒计时
+function drawHUD() {
+  const s = run.stats, p = W.player, VW = G.VW, dt = 1 / 60;
+  // ---------- 左上：头像 + 血条 / 经验条 / 星屑 ----------
+  const x = 12, y = G.safeTop + 10, pr = 25, pcx = x + pr, pcy = y + pr;
+  const bw = clamp(VW * 0.44, 140, 250), bx = x + pr * 2 + 8;
+  const hpF = p.hp / s.maxHp, low = hpF < 0.3;
+  {                                                               // 头像：角色主色圆底 + 角色上半身
+    const ch = run.char;
+    ctx.fillStyle = 'rgba(0,0,0,0.5)'; circ(ctx, pcx, pcy + 2, pr + 2); ctx.fill();
+    const gr = ctx.createRadialGradient(pcx, pcy - 6, 2, pcx, pcy, pr);
+    gr.addColorStop(0, ch.color + 'aa'); gr.addColorStop(1, '#1a1430');
+    ctx.fillStyle = gr; circ(ctx, pcx, pcy, pr); ctx.fill();
+    ctx.save(); circ(ctx, pcx, pcy, pr - 1); ctx.clip();
+    ctx.translate(pcx, pcy + 14); ctx.scale(0.95, 0.95);
+    drawRobot(ctx, ch, { face: 1, t: W.time, hurt: p.hurtT > 0 });
+    ctx.restore();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = low ? `rgba(255,77,109,${0.6 + 0.4 * Math.sin(W.time * 10)})` : ch.color; circ(ctx, pcx, pcy, pr); ctx.stroke();
+    // 等级徽章（头像右下）
+    const lv = String(run.level);
+    ctx.font = `900 11px ${FONT}`;
+    const tw = Math.max(20, ctx.measureText(lv).width + 10), lx = pcx + pr - tw + 6, ly = pcy + pr - 9;
+    ctx.fillStyle = '#3a2200'; rr(ctx, lx, ly + 1.5, tw, 16, 8); ctx.fill();
+    const lg = ctx.createLinearGradient(0, ly, 0, ly + 16); lg.addColorStop(0, '#ffe08f'); lg.addColorStop(1, '#f0a53a');
+    ctx.fillStyle = lg; rr(ctx, lx, ly, tw, 16, 8); ctx.fill();
+    ctx.fillStyle = '#3a2200'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lv, lx + tw / 2, ly + 8.5);
+  }
+  hudFx.hp = ghostOf(hudFx.hp, hpF, dt);
+  const hy = y + 4;
+  hudBar(bx, hy, bw, 20, hpF, low ? '#ff8099' : '#ff6b81', low ? '#d4183f' : '#e0284f', '#3a1020', hudFx.hp);
+  if (low) { ctx.globalAlpha = 0.25 + 0.25 * Math.sin(W.time * 10); ctx.fillStyle = '#ff4d6d'; rr(ctx, bx, hy, bw, 20, 10); ctx.fill(); ctx.globalAlpha = 1; }
+  textStroke(`${Math.max(0, Math.ceil(p.hp))} / ${s.maxHp}`, bx + bw / 2, hy + 10.5, 13, '#ffffff', 'center', 900, 3.5);
+  const need = xpForLevel(run.level);
+  hudBar(bx, hy + 27, bw, 8, run.xp / need, '#8affc4', '#2bd47f', '#10301f');
+  // 星屑胶囊
+  {
+    ctx.font = `900 16px ${FONT}`;
+    const ds = String(run.stardust), tw = ctx.measureText(ds).width, px0 = bx, py0 = hy + 42, ph = 22, pw = tw + 34;
+    ctx.fillStyle = 'rgba(0,0,0,0.5)'; rr(ctx, px0, py0 + 1.5, pw, ph, ph / 2); ctx.fill();
+    ctx.fillStyle = 'rgba(6,30,32,0.82)'; rr(ctx, px0, py0, pw, ph, ph / 2); ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(86,240,210,0.5)'; ctx.stroke();
+    dustIcon(px0 + 12, py0 + ph / 2, 9.5);
+    textStroke(ds, px0 + 22, py0 + ph / 2 + 0.5, 16, '#c8fff3', 'left', 900, 3);
+    for (let i = 0; i < p.shield; i++) {                            // 护盾：青色六边形
+      const sx = px0 + pw + 12 + i * 15, sy = py0 + ph / 2;
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) { const a = k / 6 * TAU + Math.PI / 6; ctx.lineTo(sx + Math.cos(a) * 6.5, sy + Math.sin(a) * 6.5); }
+      ctx.closePath(); ctx.fillStyle = '#80deea'; ctx.fill(); ctx.strokeStyle = '#0d3f44'; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+    if (run.pendingLevels > 0) {                                  // 待选升级
+      const lx = px0 + pw + 6 + (p.shield > 0 ? p.shield * 15 + 6 : 0), t2 = `升级 ×${run.pendingLevels}`;
+      ctx.font = `900 11px ${FONT}`;
+      const w2 = ctx.measureText(t2).width + 14, bob = Math.sin(W.time * 6) * 1.5;
+      ctx.fillStyle = 'rgba(43,212,127,0.9)'; rr(ctx, lx, py0 + 2 + bob, w2, 18, 9); ctx.fill();
+      ctx.fillStyle = '#062019'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t2, lx + w2 / 2, py0 + 11.5 + bob);
+    }
+  }
+  const leftBottom = hy + 70;
+
+  // ---------- 右上：暂停 / 静音按钮（避开小游戏胶囊），下面是波次和倒计时圆环 ----------
   const mb = G.menuBtn;
   const ry = mb ? mb.bottom + 8 : G.safeTop + 10;
   const bs = 38, bx1 = VW - 12 - bs, bx2 = bx1 - 8 - bs;
   if (G.state === 'playing') {
     hudButton('hud-pause', bx1, ry, bs, (cx, cy) => {
-      ctx.fillStyle = '#f1ecff'; ctx.fillRect(cx - 6, cy - 8, 4.5, 16); ctx.fillRect(cx + 1.5, cy - 8, 4.5, 16);
+      ctx.fillStyle = '#f1ecff'; rr(ctx, cx - 6.5, cy - 8, 4.5, 16, 1.5); ctx.fill(); rr(ctx, cx + 2, cy - 8, 4.5, 16, 1.5); ctx.fill();
     }, () => pauseGame());
-    hudButton('hud-mute', bx2, ry, bs, (cx, cy) => icon(Sfx.isMuted() ? 'ui:mute' : 'ui:sound', cx, cy, 26), () => Sfx.toggle());
+    hudButton('hud-mute', bx2, ry, bs, (cx, cy) => icon(Sfx.isMuted() ? 'ui:mute' : 'ui:sound', cx, cy, 24), () => Sfx.toggle());
   }
   const rx = VW - 12;
-  textStroke(run.endless ? `无尽 · 第 ${run.wave} 波` : `第 ${run.wave}/${MAX_WAVE} 波`, rx, ry + bs + 14, 13, run.endless ? '#ffb3f3' : '#cfc6ff', 'right', 700);
-  if (W.timer === Infinity) textStroke('BOSS', rx, ry + bs + 42, 26, '#ff6bd6', 'right', 900);
-  else {
-    const tt = Math.max(0, Math.ceil(W.timer));
-    textStroke(String(tt), rx, ry + bs + 42, 30, tt <= 5 && !W.ending ? '#ff5c7a' : '#ffffff', 'right', 900);
+  const ringR = 26, rcx = rx - ringR, rcy = ry + bs + 10 + ringR;
+  {
+    // 波次标签
+    const wt = run.endless ? `无尽 ${run.wave}` : `第 ${run.wave}/${MAX_WAVE} 波`;
+    ctx.font = `800 12px ${FONT}`;
+    const ww = ctx.measureText(wt).width + 16, wx = Math.min(rx - ww, rcx - ww / 2), wy = rcy + ringR + 7;
+    ctx.fillStyle = 'rgba(0,0,0,0.5)'; rr(ctx, wx, wy + 1.5, ww, 20, 10); ctx.fill();
+    ctx.fillStyle = run.endless ? 'rgba(120,40,110,0.85)' : 'rgba(40,30,76,0.85)'; rr(ctx, wx, wy, ww, 20, 10); ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = run.endless ? '#ffb3f3' : '#6a58a8'; ctx.stroke();
+    ctx.fillStyle = run.endless ? '#ffd6f8' : '#e3dcff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(wt, wx + ww / 2, wy + 10.5);
+    // 倒计时圆环
+    ctx.fillStyle = 'rgba(0,0,0,0.5)'; circ(ctx, rcx, rcy + 2, ringR + 3); ctx.fill();
+    ctx.fillStyle = 'rgba(24,18,42,0.88)'; circ(ctx, rcx, rcy, ringR); ctx.fill();
+    ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(255,255,255,0.08)'; circ(ctx, rcx, rcy, ringR - 4); ctx.stroke();
+    if (W.timer === Infinity) {
+      const pulse = 0.5 + 0.5 * Math.sin(W.time * 5);
+      ctx.strokeStyle = `rgba(255,107,214,${0.5 + 0.5 * pulse})`; circ(ctx, rcx, rcy, ringR - 4); ctx.stroke();
+      textStroke('首领', rcx, rcy + 1, 14, '#ff9be6', 'center', 900, 3);
+    } else {
+      const tt = Math.max(0, Math.ceil(W.timer)), f = clamp(W.timer / waveDuration(run.wave), 0, 1), warn = tt <= 5 && !W.ending;
+      ctx.strokeStyle = warn ? '#ff5c7a' : '#56f0d2'; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(rcx, rcy, ringR - 4, -Math.PI / 2, -Math.PI / 2 + TAU * f); ctx.stroke(); ctx.lineCap = 'butt';
+      const sc = warn ? 1 + 0.15 * Math.max(0, Math.sin((W.timer % 1) * Math.PI)) : 1;
+      textStroke(String(tt), rcx, rcy + 1, 20 * sc, warn ? '#ff8099' : '#ffffff', 'center', 900, 4);
+    }
   }
-  const rightBottom = ry + bs + 60;
+  const rightBottom = rcy + ringR + 31;
   G.hudBottom = Math.max(leftBottom, rightBottom);
 
-  // 精英 / Boss 血条
+  // ---------- 精英 / 首领血条 ----------
   let i = 0;
   for (const e of W.enemies) {
     if (!e.d.bar || e.dead) continue;
-    const w = Math.min(520, VW - 40), bx = VW / 2 - w / 2, by = G.hudBottom + 18 + i * 30;
-    textStroke(e.d.name, bx, by - 9, 12, e.d.boss ? '#ffb3f3' : '#ffe9a3', 'left', 700, 3);
-    hudBar(bx, by, w, 10, e.hp / e.maxHp, e.d.boss ? '#e040fb' : '#ffd740', '#2a1838');
+    const w = Math.min(480, VW - 48), ebx = VW / 2 - w / 2, eby = G.hudBottom + 22 + i * 34;
+    const boss = e.d.boss, f = e.hp / e.maxHp;
+    const gh = ghostOf(hudFx.boss.has(e) ? hudFx.boss.get(e) : f, f, dt);
+    hudFx.boss.set(e, gh);
+    hudBar(ebx, eby, w, 12, f, boss ? '#f07cff' : '#ffe27a', boss ? '#a020c8' : '#e0a020', '#24122e', gh);
+    // 名牌：居中压在血条上沿
+    ctx.font = `900 12px ${FONT}`;
+    const nm = e.d.name, nw = ctx.measureText(nm).width + 20, nx = VW / 2 - nw / 2, ny = eby - 15;
+    ctx.fillStyle = 'rgba(0,0,0,0.5)'; rr(ctx, nx, ny + 1.5, nw, 18, 9); ctx.fill();
+    ctx.fillStyle = boss ? '#4a1452' : '#4a3610'; rr(ctx, nx, ny, nw, 18, 9); ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = boss ? '#f07cff' : '#ffd740'; ctx.stroke();
+    ctx.fillStyle = boss ? '#ffd6f8' : '#fff1c4'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(nm, VW / 2, ny + 9.5);
+    textStroke(`${Math.ceil(f * 100)}%`, ebx + w - 4, eby + 6.5, 10, '#ffffff', 'right', 900, 3);
     if (++i >= 2) break;
   }
-  // 中央横幅
+  // ---------- 中央横幅：深色飘带 + 渐变大字 ----------
   if (W.banner) {
-    const b = W.banner;
-    ctx.globalAlpha = Math.min(1, b.t * 2.5);
-    textStroke(b.text, VW / 2, G.VH * 0.34, Math.min(48, VW / 8.5), '#ffffff', 'center', 900, 6);
-    if (b.sub) textStroke(b.sub, VW / 2, G.VH * 0.34 + Math.min(42, VW / 10), Math.min(22, VW / 18), '#ffd166', 'center', 700);
+    const b = W.banner, a = Math.min(1, b.t * 2.5), by = G.VH * 0.34, fs = Math.min(46, VW / 8.5);
+    ctx.globalAlpha = a * 0.75;
+    const rg = ctx.createLinearGradient(0, 0, VW, 0);
+    rg.addColorStop(0, 'rgba(12,7,26,0)'); rg.addColorStop(0.2, 'rgba(12,7,26,0.85)'); rg.addColorStop(0.8, 'rgba(12,7,26,0.85)'); rg.addColorStop(1, 'rgba(12,7,26,0)');
+    const bh = fs * 1.5 + (b.sub ? 30 : 0);
+    ctx.fillStyle = rg; ctx.fillRect(0, by - fs * 0.85, VW, bh);
+    ctx.fillStyle = 'rgba(255,209,102,0.5)'; ctx.fillRect(VW * 0.15, by - fs * 0.85, VW * 0.7, 1.5); ctx.fillRect(VW * 0.15, by - fs * 0.85 + bh, VW * 0.7, 1.5);
+    ctx.globalAlpha = a;
+    ctx.font = `900 ${Math.round(fs)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round'; ctx.lineWidth = 7; ctx.strokeStyle = '#1a0f33'; ctx.strokeText(b.text, VW / 2, by);
+    const tg = ctx.createLinearGradient(0, by - fs / 2, 0, by + fs / 2);
+    tg.addColorStop(0, '#ffffff'); tg.addColorStop(0.55, '#fff1c4'); tg.addColorStop(1, '#ffc35c');
+    ctx.fillStyle = tg; ctx.fillText(b.text, VW / 2, by);
+    if (b.sub) textStroke(b.sub, VW / 2, by + fs * 0.85, Math.min(20, VW / 18), '#ffd166', 'center', 800);
     ctx.globalAlpha = 1;
   }
 }
@@ -1846,11 +1939,20 @@ function drawHUD() {
 function drawJoystick() {
   const j = G.joy;
   if (!j.active || G.state !== 'playing') return;
-  ctx.globalAlpha = 0.3;
-  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
-  circ(ctx, j.ox, j.oy, 52); ctx.stroke();
-  ctx.globalAlpha = 0.45;
-  ctx.fillStyle = '#ffffff';
-  circ(ctx, j.ox + j.dx * 52, j.oy + j.dy * 52, 22); ctx.fill();
+  const R = 52, kx = j.ox + j.dx * R, ky = j.oy + j.dy * R, m = Math.hypot(j.dx, j.dy);
+  ctx.globalAlpha = 0.5;
+  ctx.fillStyle = 'rgba(12,8,26,0.55)'; circ(ctx, j.ox, j.oy, R + 6); ctx.fill();
+  ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(160,140,230,0.7)'; circ(ctx, j.ox, j.oy, R); ctx.stroke();
+  if (m > 0.2) {                                                  // 方向指示：外圈上的亮弧
+    const a = Math.atan2(j.dy, j.dx);
+    ctx.globalAlpha = 0.85; ctx.lineWidth = 5; ctx.strokeStyle = '#56f0d2'; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(j.ox, j.oy, R, a - 0.45, a + 0.45); ctx.stroke(); ctx.lineCap = 'butt';
+  }
+  ctx.globalAlpha = 0.85;
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'; circ(ctx, kx, ky + 3, 22); ctx.fill();
+  const gr = ctx.createRadialGradient(kx - 6, ky - 7, 2, kx, ky, 22);
+  gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, '#b9aee6');
+  ctx.fillStyle = gr; circ(ctx, kx, ky, 22); ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(60,44,110,0.8)'; ctx.stroke();
   ctx.globalAlpha = 1;
 }
