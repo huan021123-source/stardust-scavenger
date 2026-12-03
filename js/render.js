@@ -260,7 +260,14 @@ function drawPickups() {
 }
 
 function drawMines() {
+  const ms = sprite('mine');
   for (const m of W.mines) {
+    if (ms) {
+      const on = m.arm <= 0 && Math.floor(m.t * 4) % 2 === 0;
+      drawFrame(ctx, ms, m.arm > 0 ? 0 : on ? 2 : 3, m.x, m.y + 5, PROP_SC, false, 0);
+      if (on && !G.fxLevel) { ctx.globalCompositeOperation = 'lighter'; glow(m.x, m.y - 2, 12, '#ff4040', 0.6); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; }
+      continue;
+    }
     ctx.fillStyle = '#2b2236'; circ(ctx, m.x, m.y, 9); ctx.fill();
     ctx.strokeStyle = '#ffd54f'; ctx.lineWidth = 2; ctx.stroke();
     const on = m.arm <= 0 && Math.floor(m.t * 4) % 2 === 0;
@@ -284,13 +291,24 @@ function drawHealers() {
       circ(ctx, h.x, h.y, 20 + (0.5 - h.pulse) * 200); ctx.stroke();
     }
     ctx.globalAlpha = 1;
+    const hs = sprite('healer');
+    if (hs) {
+      ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ell(ctx, h.x, h.y + 12, 16, 6); ctx.fill();
+      drawFrame(ctx, hs, frameIndex(true, h.t, h.t * 4), h.x, h.y + 12, PROP_SC, false, 0);
+      if (!G.fxLevel) {                            // 十字晶体的光晕，站在圈里时更亮
+        ctx.globalCompositeOperation = 'lighter';
+        glow(h.x, h.y - 26, on ? 22 : 15, '#7CFFB2', (on ? 0.6 : 0.3) + Math.sin(h.t * 4) * 0.1);
+        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      }
+      continue;
+    }
     ctx.save(); ctx.translate(h.x, h.y);
     ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ell(ctx, 0, 12, 15, 6); ctx.fill();
     ctx.fillStyle = '#334a42'; rr(ctx, -12, -2, 24, 14, 5); ctx.fill();
     ctx.strokeStyle = '#7CFFB2'; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = '#4c6e62'; rr(ctx, -5, -22, 10, 22, 3); ctx.fill();
-    const glow = 0.6 + Math.sin(h.t * 4) * 0.25;
-    ctx.globalAlpha = glow * 0.4; ctx.fillStyle = '#7CFFB2'; circ(ctx, 0, -26, 11); ctx.fill();
+    const pulseA = 0.6 + Math.sin(h.t * 4) * 0.25;
+    ctx.globalAlpha = pulseA * 0.4; ctx.fillStyle = '#7CFFB2'; circ(ctx, 0, -26, 11); ctx.fill();
     ctx.globalAlpha = 1; ctx.fillStyle = '#c8ffe0';
     ctx.fillRect(-1.8, -32, 3.6, 12); ctx.fillRect(-6, -27.8, 12, 3.6);
     ctx.restore();
@@ -315,8 +333,26 @@ function drawVortices() {
   }
 }
 
+/* 建筑精灵和角色同一套相机：0.36 = 每个 256 渲染像素对应的世界尺寸，锚点 = 地面中心 */
+const PROP_SC = 0.36;
 function drawTurrets() {
+  const base = sprite('turret'), head = weaponSprite('turrethead');
   for (const t of W.turrets) {
+    if (base && head) {
+      ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ell(ctx, t.x, t.y + 12, 17, 6); ctx.fill();
+      drawFrame(ctx, base, frameIndex(true, t.t || 0, (t.t || 0) * 5), t.x, t.y + 12, PROP_SC, false, 0);
+      ctx.save(); ctx.translate(t.x, t.y - 2); ctx.rotate(t.aim);
+      if (Math.cos(t.aim) < 0) ctx.scale(1, -1);
+      drawWeapon(ctx, head, 0, -t.recoil * 4);
+      if (t.recoil > 0.6 && !G.fxLevel) {        // 炮口火光
+        const k = (t.recoil - 0.6) / 0.4, mx = (head.s.w - head.s.ax) * head.s.u - t.recoil * 4 + 1;
+        ctx.globalCompositeOperation = 'lighter';
+        glow(mx, 0, 9 + k * 7, '#80deea', k); glow(mx, 0, 4 + k * 3, '#ffffff', k);
+        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      }
+      ctx.restore();
+      continue;
+    }
     ctx.save(); ctx.translate(t.x, t.y);
     ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ell(ctx, 0, 12, 16, 6); ctx.fill();
     ctx.fillStyle = '#3a3150'; rr(ctx, -13, -4, 26, 16, 5); ctx.fill();
@@ -331,7 +367,13 @@ function drawTurrets() {
 }
 
 function drawDrones() {
+  const ds = sprite('drone');
   for (const d of W.dronePos) {
+    if (ds) {
+      ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.beginPath(); ell(ctx, d.x, d.y + 16, 10, 3.5); ctx.fill();
+      drawFrame(ctx, ds, frameIndex(true, W.time, W.time * 14 + d.x * 0.01), d.x, d.y, PROP_SC, false, 0);
+      continue;
+    }
     ctx.save(); ctx.translate(d.x, d.y);
     ctx.fillStyle = 'rgba(128,222,234,0.2)'; circ(ctx, 0, 0, 16); ctx.fill();
     ctx.fillStyle = '#5c6688'; ctx.beginPath(); ell(ctx, 0, 2, 12, 5); ctx.fill();
