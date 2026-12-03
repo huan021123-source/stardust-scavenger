@@ -67,7 +67,7 @@ python -m http.server 5179
 - **新武器**：在 `WEAPONS` 里加一项（近战 `type: 'melee'`，远程写 `proj`）；外观在 Blender 工程的 `weapons.py` 里建模（旧画风的代码外观在 `render.js` 的 `drawMeleeShape` / `drawGunShape`），图标在 `icons.js` 里加 `'w:新id'`。
 - **新道具**：在 `ITEMS` 里加一项。只改属性写 `mods`；特殊效果写 `special`，再到 `core.js` 里用 `run.special.xxx` 实现；图标在 `icons.js` 里加 `'i:新id'`（忘了加会显示一个问号，图标预览页里也会标出"缺"）。
 - **新角色**：在 `CHARACTERS` 里加一项，配件外观在 `render.js` 的 `drawRobot` 里画（旧画风 / 精灵缺失时用）。
-- **角色 / 敌人模型**：在 Blender 工程 `D:\Blender\Project\星屑拾荒者\scripts\` 里改：`build.py` 建模并渲染（`blender -b -P build.py -- <渲染目录> c_新角色id`，敌人用 `e_` 前缀），`pack.py` 打包图集并生成 `js/sprite-data.js`（`python pack.py <渲染目录> <游戏目录>`），`sheet.py` 出对比图；武器在 `weapons.py` 里（`blender -b -P weapons.py -- <武器渲染目录>`，每把 4 个品阶各一张，渲染完同样跑一次 `pack.py`）。
+- **角色 / 敌人模型**：在 Blender 工程 `D:\Blender\Project\星屑拾荒者\scripts\` 里改：`build.py` 建模并渲染（`blender -b -P build.py -- <渲染目录> c_新角色id`，敌人用 `e_` 前缀），`pack.py` 打包图集并生成 `js/sprite-data.js`（`python pack.py <渲染目录> <游戏目录>`），`sheet.py` 出对比图；武器在 `weapons.py` 里（`blender -b -P weapons.py -- <武器渲染目录>`，每把 4 个品阶各一张，渲染完同样跑一次 `pack.py`）。地面装饰（岩石、晶簇、废铁、陨坑、蘑菇、草丛）在 `decor.py` 里（`blender -b -P decor.py -- <装饰渲染目录>`，渲染到 `renders\decor\`，再跑 `pack.py`），游戏里由 `render.js` 的 `buildGround` 一次性印进地面背景画布。
 - **解锁条件**：`ui.js` 的 `UNLOCKS` 列表。角色写角色 id，装备写 `'w:武器id'` / `'i:道具id'`；未解锁的装备不会进商店。
 - **难度曲线**：`data.js` 末尾的 `spawnRate`、`enemyHpMul`、`enemyDmgMul`、`priceMul`、`dropRate`。
 

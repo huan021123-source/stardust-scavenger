@@ -4,7 +4,7 @@
  *  默认启用（浏览器和小游戏都是）；图集还没加载完、或某个 id 没有精灵时，继续用代码绘制。
  *  浏览器网址加 ?art=old 可以切回旧的代码画风做对比。
  * ========================================================= */
-import { SPRITES, WEAPON_SPRITES } from './sprite-data.js';
+import { SPRITES, WEAPON_SPRITES, DECOR_SPRITES } from './sprite-data.js';
 import { isMini, loadImage } from './platform.js';
 
 export const ART = { on: false };
@@ -14,7 +14,7 @@ let ready = 0;
 const oldArt = !isMini && typeof location !== 'undefined' && /[?&]art=old/.test(location.search);
 if (!oldArt) {
   ART.on = true;
-  for (const name of new Set([...Object.values(SPRITES), ...Object.values(WEAPON_SPRITES)].map(s => s.atlas))) {
+  for (const name of new Set([...Object.values(SPRITES), ...Object.values(WEAPON_SPRITES), ...Object.values(DECOR_SPRITES)].map(s => s.atlas))) {
     atlas[name] = loadImage(`assets/sprites/${name}.png`, () => { ready++; });
   }
 }
@@ -26,6 +26,20 @@ export function sprite(id) {
   if (!s) return null;
   const img = atlas[s.atlas];
   return img && img.width ? { s, img } : null;
+}
+
+/* 地面装饰：图集加载完才返回 { s, img }（地面背景据此决定是否重建） */
+export function decorSprite(id) {
+  if (!ART.on) return null;
+  const s = DECOR_SPRITES[id];
+  const img = s && atlas[s.atlas];
+  return img && img.width ? { s, img } : null;
+}
+export function drawDecor(g, sp, x, y, sc = 1, flip = false) {
+  const { s, img } = sp, [fx, fy] = s.f[0], u = s.u * sc;
+  g.save(); g.translate(x, y); if (flip) g.scale(-1, 1);
+  g.drawImage(img, fx, fy, s.w, s.h, -s.ax * u, -s.ay * u, s.w * u, s.h * u);
+  g.restore();
 }
 
 /* 帧序：idle0 idle1 walk0..walk3 */

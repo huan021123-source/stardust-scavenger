@@ -8,13 +8,16 @@ import { Sfx } from './audio.js';
 import { pauseGame } from './core.js';
 import { TAU, rand, clamp, mulberry32, rr, circ, ell } from './util.js';
 import { textStroke, region, isPressed, dustIcon, icon, drawGem } from './ui-kit.js';
-import { sprite, frameIndex, drawFrame, weaponSprite, drawWeapon } from './sprites.js';
+import { ART, sprite, frameIndex, drawFrame, weaponSprite, drawWeapon, decorSprite, drawDecor } from './sprites.js';
 
 let ctx = null, W = null, run = null;
 
 /* ---------------- 背景 ---------------- */
 let arenaCanvas = null, arenaKey = '';
 const STARS = Array.from({ length: 140 }, () => ({ x: Math.random(), y: Math.random(), s: Math.random() * 1.6 + 0.3, a: Math.random() * 0.6 + 0.2 }));
+
+const DECOR_IDS = ['rock1', 'rock2', 'rock3', 'crys1', 'crys2', 'scrap1', 'scrap2', 'mush', 'tuft', 'crater1', 'crater2'];
+function decorReady() { return ART.on && DECOR_IDS.every(id => decorSprite(id)); }
 
 function buildArena() {
   const S = isMini ? 1 : 1.5;
@@ -24,6 +27,120 @@ function buildArena() {
   const AW = ARENA.w, AH = ARENA.h;
   const R = mulberry32(20261201);
   const area = AW * AH / (1600 * 1050);
+  const ok = decorReady();
+  if (ok) buildGround(g, AW, AH, R, area); else buildGroundOld(g, AW, AH, R, area);
+  arenaCanvas = c;
+  arenaKey = AW + 'x' + AH + (ok ? '+d' : '');
+}
+
+/* ---------------- 新地面：卡通分色的地块 + 裂缝 + 碎石，再印上 Blender 渲染的装饰物 ---------------- */
+function blob(g, x, y, r, R, n = 10, sy = 0.62) {          // 圆润不规则的地块轮廓
+  const pts = [];
+  for (let k = 0; k < n; k++) { const a = k / n * TAU, q = r * (0.72 + R() * 0.5); pts.push([x + Math.cos(a) * q, y + Math.sin(a) * q * sy]); }
+  g.beginPath();
+  const m0 = [(pts[0][0] + pts[n - 1][0]) / 2, (pts[0][1] + pts[n - 1][1]) / 2];
+  g.moveTo(m0[0], m0[1]);
+  for (let k = 0; k < n; k++) { const p = pts[k], q = pts[(k + 1) % n]; g.quadraticCurveTo(p[0], p[1], (p[0] + q[0]) / 2, (p[1] + q[1]) / 2); }
+  g.closePath();
+}
+
+function buildGround(g, AW, AH, R, area) {
+  const gr = g.createRadialGradient(AW / 2, AH / 2, 80, AW / 2, AH / 2, Math.max(AW, AH) * 0.75);
+  gr.addColorStop(0, '#2c2443'); gr.addColorStop(1, '#17121f');
+  g.fillStyle = gr; g.fillRect(0, 0, AW, AH);
+  // 大块的明暗色调，柔和过渡打底
+  for (let i = 0; i < 18 * area; i++) {
+    const x = R() * AW, y = R() * AH, r = 90 + R() * 200;
+    const pg = g.createRadialGradient(x, y, 0, x, y, r);
+    pg.addColorStop(0, R() < 0.5 ? 'rgba(96,76,140,0.14)' : 'rgba(8,5,16,0.32)');
+    pg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = pg; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // 卡通分色地块：凸起的台地（亮面 + 下沿暗边 + 上沿高光）和凹下的洼地
+  for (let i = 0; i < 16 * area; i++) {
+    const x = R() * AW, y = R() * AH, r = 60 + R() * 110, seed = R() * 1e9;
+    const raised = R() < 0.6;
+    const Rb = () => mulberry32(seed | 0);
+    if (raised) {
+      g.fillStyle = 'rgba(10,6,20,0.2)'; blob(g, x, y + 5, r, Rb()); g.fill();
+      g.fillStyle = 'rgba(62,51,92,0.45)'; blob(g, x, y, r, Rb()); g.fill();
+      g.save(); blob(g, x, y, r, Rb()); g.clip();
+      g.strokeStyle = 'rgba(150,130,200,0.18)'; g.lineWidth = 4; blob(g, x, y + 4, r, Rb()); g.stroke();
+      g.restore();
+    } else {
+      g.fillStyle = 'rgba(12,8,24,0.32)'; blob(g, x, y, r * 0.8, Rb()); g.fill();
+      g.save(); blob(g, x, y, r * 0.8, Rb()); g.clip();
+      g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 6; blob(g, x, y + 5, r * 0.8, Rb()); g.stroke();
+      g.restore();
+    }
+  }
+  // 细小颗粒
+  for (let i = 0; i < 1300 * area; i++) {
+    g.fillStyle = R() < 0.45 ? 'rgba(200,180,255,0.05)' : 'rgba(0,0,0,0.12)';
+    const s = 1 + R() * 2;
+    g.fillRect(R() * AW, R() * AH, s, s);
+  }
+  // 裂缝：折线 + 分叉，下方一道浅色描边制造刻痕感
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  for (let i = 0; i < 14 * area; i++) {
+    let x = R() * AW, y = R() * AH, a = R() * TAU;
+    const pts = [[x, y]];
+    for (let k = 0; k < 5 + R() * 4; k++) { a += (R() - 0.5) * 1.1; const l = 10 + R() * 18; x += Math.cos(a) * l; y += Math.sin(a) * l * 0.7; pts.push([x, y]); }
+    const line = (dy) => { g.beginPath(); pts.forEach((p, k) => (k ? g.lineTo(p[0], p[1] + dy) : g.moveTo(p[0], p[1] + dy))); };
+    g.strokeStyle = 'rgba(160,140,210,0.1)'; g.lineWidth = 2; line(1.5); g.stroke();
+    g.strokeStyle = 'rgba(6,3,14,0.55)'; g.lineWidth = 1.6; line(0); g.stroke();
+    const b = pts[(pts.length / 2) | 0];
+    let bx = b[0], by = b[1], ba = a + (R() < 0.5 ? 1 : -1) * 0.9;
+    g.beginPath(); g.moveTo(bx, by);
+    for (let k = 0; k < 3; k++) { ba += (R() - 0.5) * 0.8; bx += Math.cos(ba) * 10; by += Math.sin(ba) * 7; g.lineTo(bx, by); }
+    g.lineWidth = 1.1; g.stroke();
+  }
+  // 小碎石（描边 + 顶部高光，和精灵的画风一致）
+  for (let i = 0; i < 70 * area; i++) {
+    const x = R() * AW, y = R() * AH, r = 2 + R() * 3.5;
+    g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); ell(g, x + 1, y + r * 0.6, r * 1.1, r * 0.45); g.fill();
+    g.fillStyle = R() < 0.5 ? '#4a3f68' : '#5b4f7d'; g.strokeStyle = '#1a1428'; g.lineWidth = 1;
+    g.beginPath(); ell(g, x, y, r, r * 0.75); g.fill(); g.stroke();
+    g.fillStyle = 'rgba(190,170,240,0.35)'; g.beginPath(); ell(g, x - r * 0.25, y - r * 0.3, r * 0.45, r * 0.25); g.fill();
+  }
+  // 装饰物：陨坑先印（最扁），其余按 y 排序后印，避免前后穿插；彼此保持间距
+  const placed = [];
+  const place = (ids, n, minD, scLo, scHi) => {
+    const out = [];
+    for (let i = 0, tries = 0; i < n && tries < n * 30; tries++) {
+      const x = 40 + R() * (AW - 80), y = 50 + R() * (AH - 90);
+      const sc = scLo + R() * (scHi - scLo);
+      if (placed.some(p => Math.hypot(p.x - x, (p.y - y) * 1.3) < (p.d + minD * sc))) continue;
+      const it = { id: ids[(R() * ids.length) | 0], x, y, sc, flip: R() < 0.5, d: minD * sc };
+      placed.push(it); out.push(it); i++;
+    }
+    return out;
+  };
+  const craters = place(['crater1', 'crater2'], Math.round(5 * area), 70, 1.25, 1.65);
+  const items = [
+    ...place(['crys1', 'crys2'], Math.round(9 * area), 34, 1.15, 1.6),
+    ...place(['rock1', 'rock2', 'rock3'], Math.round(16 * area), 30, 1.05, 1.7),
+    ...place(['scrap1', 'scrap2'], Math.round(5 * area), 34, 1.2, 1.5),
+    ...place(['mush'], Math.round(5 * area), 26, 1.15, 1.5),
+    ...place(['tuft'], Math.round(26 * area), 14, 1.0, 1.5),
+  ].sort((a, b) => a.y - b.y);
+  for (const it of craters) drawDecor(g, decorSprite(it.id), it.x, it.y, it.sc, it.flip);
+  const GLOW = { crys1: 'rgba(167,124,240,', crys2: 'rgba(224,90,166,', mush: 'rgba(255,138,61,' };
+  for (const it of items) {
+    const sp = decorSprite(it.id), w = sp.s.w * sp.s.u * it.sc;
+    const gc = GLOW[it.id];
+    if (gc) {                                     // 晶簇 / 蘑菇脚下的光
+      const r = w * 1.1, gl = g.createRadialGradient(it.x, it.y, 0, it.x, it.y, r);
+      gl.addColorStop(0, gc + '0.22)'); gl.addColorStop(1, gc + '0)');
+      g.fillStyle = gl; g.fillRect(it.x - r, it.y - r, r * 2, r * 2);
+    }
+    if (it.id !== 'tuft') { g.fillStyle = 'rgba(5,2,12,0.35)'; g.beginPath(); ell(g, it.x + 2, it.y + 1, w * 0.4, w * 0.15); g.fill(); }
+    drawDecor(g, sp, it.x, it.y, it.sc, it.flip);
+  }
+}
+
+/* ---------------- 旧地面（?art=old，或装饰图集还没加载完） ---------------- */
+function buildGroundOld(g, AW, AH, R, area) {
   const gr = g.createRadialGradient(AW / 2, AH / 2, 80, AW / 2, AH / 2, Math.max(AW, AH) * 0.75);
   gr.addColorStop(0, '#2b2340'); gr.addColorStop(1, '#14101f');
   g.fillStyle = gr; g.fillRect(0, 0, AW, AH);
@@ -80,8 +197,6 @@ function buildArena() {
   g.strokeStyle = 'rgba(255,255,255,0.03)'; g.lineWidth = 1;
   for (let x = 100; x < AW; x += 100) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, AH); g.stroke(); }
   for (let y = 100; y < AH; y += 100) { g.beginPath(); g.moveTo(0, y); g.lineTo(AW, y); g.stroke(); }
-  arenaCanvas = c;
-  arenaKey = AW + 'x' + AH;
 }
 
 /* ---------------- 每帧渲染入口 ---------------- */
@@ -190,7 +305,7 @@ function drawStars() {
 }
 
 function drawArena() {
-  if (!arenaCanvas || arenaKey !== ARENA.w + 'x' + ARENA.h) buildArena();
+  if (!arenaCanvas || !arenaKey.startsWith(ARENA.w + 'x' + ARENA.h) || (!arenaKey.endsWith('+d') && decorReady())) buildArena();
   ctx.drawImage(arenaCanvas, 0, 0, ARENA.w, ARENA.h);
   ctx.lineWidth = 14; ctx.strokeStyle = 'rgba(86,240,210,0.07)';
   ctx.strokeRect(-7, -7, ARENA.w + 14, ARENA.h + 14);
