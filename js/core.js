@@ -600,10 +600,10 @@ function updateEnemies(dt) {
       case 'sniper': {   // 狙击虫：远远保持距离，激光瞄准 1 秒后打出高速子弹
         if (e.state === 'aim') {
           e.st -= dt;
-          if (e.st > 0.35) { e.cx = ux; e.cy = uy; }          // 最后 0.35 秒锁定方向，给玩家躲的机会
+          if (e.st > 0.5) { e.cx = ux; e.cy = uy; }           // 最后 0.5 秒锁定方向，给玩家躲的机会
           if (e.st <= 0) {
-            e.state = 'move'; e.cd = rand(3, 4.2);
-            fireEnemyBullet(e.x + e.cx * e.r, e.y + e.cy * e.r, Math.atan2(e.cy, e.cx), 560, e.dmg, 6, '#ff3d3d');
+            e.state = 'move'; e.cd = rand(3.6, 4.8);
+            fireEnemyBullet(e.x + e.cx * e.r, e.y + e.cy * e.r, Math.atan2(e.cy, e.cx), 440, e.dmg, 6, '#ff3d3d');
             Sfx.play('rail', 0.1);
           }
         } else {
