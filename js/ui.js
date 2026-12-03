@@ -722,70 +722,114 @@ function star(x, y, r) {
 /* ---------------- 解锁图鉴：全部解锁条件 + 进度 ---------------- */
 function openUnlocks(from) { UI.unlFrom = from; UI.unlTab = UI.unlTab || 'c'; UI.unlPage = 0; UI.screen = 'unlocks'; Sfx.play('click', 0); }
 function drawUnlocks() {
-  overlay(0.88);
-  const l = L(), g = G.ctx, rec = Records.load();
+  overlay(0.9);
+  const l = L(), g = G.ctx, rec = Records.load(), t = UI.t;
   const pw = Math.min(l.LW, 560), px = l.cx - pw / 2;
   let y = l.top;
+  // 标题 + 总进度
+  const total = UNLOCKS.length, gotAll = UNLOCKS.filter(u => Records.isUnlocked(u.id, rec)).length;
   text('解锁图鉴', px, y + 14, 22, C.text, 'left', 900);
-  const all = UNLOCKS.filter(u => (UI.unlTab === 'c') === !u.id.includes(':'));
-  const got = all.filter(u => Records.isUnlocked(u.id, rec)).length;
-  const cnt = UI.unlTab === 'c'
-    ? `已拥有角色 ${CHARACTERS.filter(c => Records.isUnlocked(c.id, rec)).length} / ${CHARACTERS.length}`
-    : `已解锁装备 ${got} / ${all.length}`;
-  text(cnt, px + pw, y + 16, 12, C.muted, 'right', 600);
-  y += 38;
-  const tw = (pw - 8) / 2;
-  button('u-tc', px, y, tw, 36, '角色', { kind: UI.unlTab === 'c' ? 'on' : 'normal', size: 14 }, () => { UI.unlTab = 'c'; UI.unlPage = 0; });
-  button('u-tg', px + tw + 8, y, tw, 36, '强力装备', { kind: UI.unlTab === 'g' ? 'on' : 'normal', size: 14 }, () => { UI.unlTab = 'g'; UI.unlPage = 0; });
-  y += 46;
+  {
+    const bw = Math.min(150, pw - 150), bx = px + pw - bw;
+    text(`总进度 ${Math.round(gotAll / total * 100)}%`, px + pw, y + 6, 11, C.muted, 'right', 700);
+    g.fillStyle = C.deep; rr(g, bx, y + 16, bw, 9, 4.5); g.fill();
+    const gr = g.createLinearGradient(bx, 0, bx + bw, 0);
+    gr.addColorStop(0, '#56f0d2'); gr.addColorStop(1, '#ffd166');
+    g.fillStyle = gr; rr(g, bx, y + 16, Math.max(9, bw * gotAll / total), 9, 4.5); g.fill();
+  }
+  y += 40;
+  // 页签：分段选择器（带数量）
+  const isC = u => !u.id.includes(':');
+  const tabs = [['c', '角色', UNLOCKS.filter(isC)], ['g', '强力装备', UNLOCKS.filter(u => !isC(u))]];
+  {
+    const tw = pw / 2;
+    g.fillStyle = C.deep; rr(g, px, y, pw, 38, 19); g.fill(); g.lineWidth = 1.5; g.strokeStyle = C.line; g.stroke();
+    tabs.forEach(([k, name, list], i) => {
+      const on = UI.unlTab === k, x = px + i * tw;
+      const n = k === 'c' ? CHARACTERS.filter(c => Records.isUnlocked(c.id, rec)).length : list.filter(u => Records.isUnlocked(u.id, rec)).length;
+      const m = k === 'c' ? CHARACTERS.length : list.length;
+      if (on) { g.fillStyle = 'rgba(86,240,210,0.18)'; rr(g, x + 3, y + 3, tw - 6, 32, 16); g.fill(); g.lineWidth = 2; g.strokeStyle = C.accent; g.stroke(); }
+      const lab = `${name}`, cnt = ` ${n}/${m}`, w1 = measure(lab, 14, 800), w2 = measure(cnt, 11, 700);
+      text(lab, x + tw / 2 - (w1 + w2) / 2, y + 19.5, 14, on ? '#ffffff' : C.muted, 'left', 800);
+      text(cnt, x + tw / 2 - (w1 + w2) / 2 + w1, y + 20, 11, on ? C.accent : C.muted, 'left', 700);
+      region('u-t' + k, x, y, tw, 38, () => { if (UI.unlTab !== k) { UI.unlTab = k; UI.unlPage = 0; Sfx.play('click', 0); } });
+    });
+  }
+  y += 48;
+  const all = UI.unlTab === 'c' ? tabs[0][2] : tabs[1][2];
   if (UI.unlTab === 'g') {
     for (const s2 of wrap('强力装备解锁后才会出现在商店里；它们都很强，但各有明显代价，需要围绕它搭配构筑。', pw, 12, 400)) { text(s2, px, y + 6, 12, C.muted, 'left', 400); y += 17; }
     y += 6;
   }
-  const rowH = 62, footer = 60;
-  const per = Math.max(1, Math.floor((l.bottom - footer - y) / (rowH + 6)));
+  const rowH = 64, footer = 62;
+  const per = Math.max(1, Math.floor((l.bottom - footer - y) / (rowH + 7)));
   const pages = Math.ceil(all.length / per);
   UI.unlPage = clamp(UI.unlPage || 0, 0, pages - 1);
   const list = all.slice(UI.unlPage * per, UI.unlPage * per + per);
   for (const u of list) {
     const done = Records.isUnlocked(u.id, rec);
-    const [a, b] = u.prog(rec);
-    panel(px, y, pw, rowH, { fill: C.panel2, stroke: done ? 'rgba(124,255,178,0.45)' : C.line, r: 12 });
-    const ix = px + 32, iy = y + rowH / 2;
-    if (u.id.includes(':')) {
-      g.globalAlpha = done ? 1 : 0.45; icon(u.id, ix, iy, 40); g.globalAlpha = 1;
-    } else {
-      const ch = CHARACTERS.find(c => c.id === u.id);
-      g.save(); g.translate(ix, iy + 4); g.scale(0.85, 0.85); if (!done) g.globalAlpha = 0.35;
-      drawRobot(g, ch, { face: 1, t: UI.t });
+    const [a, b] = u.prog(rec), pf = done ? 1 : clamp(a / b, 0, 1), near = !done && pf >= 0.5;
+    const isGear = u.id.includes(':');
+    const ch = isGear ? null : CHARACTERS.find(c => c.id === u.id);
+    const tierCol = isGear ? TIER_COLORS[u.id.startsWith('w:') ? 3 : ((ITEMS[u.id.slice(2)] || {}).rarity || 4) - 1] : ch.color;
+    // 卡片
+    g.fillStyle = 'rgba(0,0,0,0.35)'; rr(g, px, y + 3, pw, rowH, 12); g.fill();
+    const bg = g.createLinearGradient(px, 0, px + pw, 0);
+    bg.addColorStop(0, done ? tierCol + '30' : '#1a1430'); bg.addColorStop(0.45, done ? '#221a3e' : '#18122c'); bg.addColorStop(1, done ? '#221a3e' : '#18122c');
+    g.fillStyle = bg; rr(g, px, y, pw, rowH, 12); g.fill();
+    g.lineWidth = 1.5; g.strokeStyle = done ? tierCol + '88' : near ? 'rgba(255,209,102,0.5)' : C.line; g.stroke();
+    // 图标底板
+    const ib = 48, ixb = px + 9, iyb = y + (rowH - ib) / 2, ix = ixb + ib / 2, iy = iyb + ib / 2;
+    g.fillStyle = 'rgba(8,5,18,0.6)'; rr(g, ixb, iyb, ib, ib, 11); g.fill();
+    if (done) {
+      g.save(); rr(g, ixb, iyb, ib, ib, 11); g.clip();
+      const gl = g.createRadialGradient(ix, iy + 6, 0, ix, iy + 6, ib * 0.7);
+      gl.addColorStop(0, tierCol + '66'); gl.addColorStop(1, tierCol + '00');
+      g.fillStyle = gl; g.fillRect(ixb, iyb, ib, ib); g.restore();
+    }
+    if (isGear) { g.globalAlpha = done ? 1 : 0.35; icon(u.id, ix, iy, 38); g.globalAlpha = 1; }
+    else {
+      g.save(); rr(g, ixb, iyb, ib, ib, 11); g.clip();
+      g.translate(ix, iy + 3); g.scale(0.82, 0.82); if (!done) g.globalAlpha = 0.28;
+      drawRobot(g, ch, { face: 1, t: done ? t : 0 });
       g.restore();
     }
-    if (!done) icon('ui:lock', ix + 14, iy + 14, 16);
-    const tx = px + 64, bw2 = pw - 64 - 14;
-    let nm = unlockName(u.id);
-    if (u.id.startsWith('w:')) nm += ' · 武器';
-    else if (u.id.startsWith('i:')) nm += ' · 道具';
-    else nm += ' · ' + CHARACTERS.find(c => c.id === u.id).title;
-    text(nm, tx, y + 17, 14, done ? C.text : '#cfc8e8', 'left', 800);
-    text(done ? '已解锁' : `${Math.min(a, b)} / ${b}`, px + pw - 14, y + 17, 12, done ? C.pos : C.gold, 'right', 700);
-    const line = wrap(u.desc, bw2, 12, 400)[0];
-    text(line, tx, y + 36, 12, C.muted, 'left', 400);
-    g.fillStyle = 'rgba(255,255,255,0.08)'; rr(g, tx, y + 47, bw2, 6, 3); g.fill();
-    const pf = done ? 1 : clamp(a / b, 0, 1);
-    if (pf > 0) { g.fillStyle = done ? C.pos : C.gold; rr(g, tx, y + 47, Math.max(6, bw2 * pf), 6, 3); g.fill(); }
-    if (u.id.includes(':')) region('u-r-' + u.id, px, y, pw, rowH, () => {
-      if (u.id.startsWith('w:')) UI.modal = { type: 'view', id: u.id };
-      else if (u.id.startsWith('i:')) UI.modal = { type: 'view', id: u.id };
-    });
-    y += rowH + 6;
+    if (!done) icon('ui:lock', ix + 15, iy + 15, 16);
+    // 文字
+    const tx = ixb + ib + 12, bw2 = px + pw - 14 - tx;
+    const nm = unlockName(u.id), tag = u.id.startsWith('w:') ? '武器' : u.id.startsWith('i:') ? '道具' : ch.title;
+    text(nm, tx, y + 17, 15, done ? '#ffffff' : '#cfc8e8', 'left', 800);
+    {
+      const nw = measure(nm, 15, 800), w2 = measure(tag, 10, 800) + 10;
+      g.fillStyle = tierCol + (done ? '40' : '22'); rr(g, tx + nw + 6, y + 9, w2, 16, 5); g.fill();
+      text(tag, tx + nw + 6 + w2 / 2, y + 17.5, 10, done ? readable(tierCol) : '#8d84b0', 'center', 800);
+    }
+    if (done) {                                                   // 绿色对勾
+      const cx = px + pw - 22, cy = y + 18;
+      g.fillStyle = '#2bd47f'; g.beginPath(); g.arc(cx, cy, 9, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#06301a'; g.lineWidth = 2.4; g.lineCap = 'round'; g.lineJoin = 'round';
+      g.beginPath(); g.moveTo(cx - 4, cy); g.lineTo(cx - 1, cy + 3.5); g.lineTo(cx + 4.5, cy - 3.5); g.stroke();
+    } else text(near ? `快了！${Math.min(a, b)}/${b}` : `${Math.min(a, b)} / ${b}`, px + pw - 14, y + 17, 12, near ? C.gold : C.muted, 'right', 800);
+    segLine([[u.desc, done ? C.muted : '#a59cc8']], tx, y + 37, 12, bw2, 400);
+    g.fillStyle = 'rgba(255,255,255,0.07)'; rr(g, tx, y + 49, bw2, 7, 3.5); g.fill();
+    if (pf > 0) {
+      const pg = g.createLinearGradient(tx, 0, tx + bw2, 0);
+      if (done) { pg.addColorStop(0, '#2bd47f'); pg.addColorStop(1, '#7cffb2'); } else { pg.addColorStop(0, near ? '#ff9b3d' : '#8a6cff'); pg.addColorStop(1, near ? '#ffd166' : '#b38bff'); }
+      g.fillStyle = pg; rr(g, tx, y + 49, Math.max(7, bw2 * pf), 7, 3.5); g.fill();
+    }
+    if (isGear) region('u-r-' + u.id, px, y, pw, rowH, () => { UI.modal = { type: 'view', id: u.id }; });
+    y += rowH + 7;
   }
   const by = l.bottom - 48;
   if (pages > 1) {
-    button('u-prev', px, by, 64, 44, '‹', { size: 20, dim: UI.unlPage === 0 }, () => { if (UI.unlPage > 0) UI.unlPage--; });
-    text(`${UI.unlPage + 1} / ${pages}`, px + 96, by + 23, 13, C.muted, 'center', 700);
-    button('u-next', px + 128, by, 64, 44, '›', { size: 20, dim: UI.unlPage >= pages - 1 }, () => { if (UI.unlPage < pages - 1) UI.unlPage++; });
+    button('u-prev', px, by, 52, 44, '‹', { size: 20, dim: UI.unlPage === 0 }, () => { if (UI.unlPage > 0) UI.unlPage--; });
+    for (let i = 0; i < pages; i++) {                             // 翻页圆点
+      g.fillStyle = i === UI.unlPage ? C.accent : C.line2;
+      g.beginPath(); g.arc(px + 80 + i * 14 - (pages - 1) * 7 + 14, by + 20, i === UI.unlPage ? 4.5 : 3.5, 0, Math.PI * 2); g.fill();
+    }
+    button('u-next', px + 120, by, 52, 44, '›', { size: 20, dim: UI.unlPage >= pages - 1 }, () => { if (UI.unlPage < pages - 1) UI.unlPage++; });
   }
-  const bx = pages > 1 ? px + 200 : px;
+  const bx = pages > 1 ? px + 184 : px;
   button('u-back', bx, by, px + pw - bx, 44, '返回', { kind: 'primary', size: 16 }, () => { UI.screen = UI.unlFrom || 'menu'; });
 }
 
@@ -806,33 +850,99 @@ const HELP = [
   ['回复', '每波开始时生命回满；绿色电池回血，补给箱随机给一件道具'],
 ];
 /* ---------------- 设置页 ---------------- */
+/* 颜色太暗时换成浅色，保证在深色底上看得清 */
+function readable(hex) {
+  const n = parseInt(hex.slice(1, 7), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return 0.299 * r + 0.587 * g + 0.114 * b < 110 ? C.soft : hex;
+}
+/* 拨动开关：右对齐到 rx，垂直居中 cy；动画位置记在 UI.sw[key] */
+function switchCtl(key, on, rx, cy, onTap) {
+  const g = G.ctx, w = 52, h = 28, x = rx - w, y = cy - h / 2;
+  UI.sw = UI.sw || {};
+  const p0 = UI.sw[key] == null ? (on ? 1 : 0) : UI.sw[key];
+  const p = UI.sw[key] = p0 + ((on ? 1 : 0) - p0) * 0.3;
+  g.fillStyle = 'rgba(0,0,0,0.35)'; rr(g, x, y + 2, w, h, h / 2); g.fill();
+  g.fillStyle = p > 0.5 ? '#2cc9ac' : '#2a2246'; rr(g, x, y, w, h, h / 2); g.fill();
+  g.globalAlpha = p; g.fillStyle = '#56f0d2'; rr(g, x, y, w, h, h / 2); g.fill(); g.globalAlpha = 1;
+  g.lineWidth = 1.5; g.strokeStyle = p > 0.5 ? '#a8fff0' : C.line2; rr(g, x, y, w, h, h / 2); g.stroke();
+  const kx = x + h / 2 + p * (w - h);
+  g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.arc(kx, cy + 2, h / 2 - 3, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(kx, cy, h / 2 - 3, 0, Math.PI * 2); g.fill();
+  region(key, x - 6, y - 8, w + 12, h + 16, onTap);
+}
+/* 设置项的小图标（画在 r 半径的圆形底板里） */
+function settingGlyph(kind, x, y, col) {
+  const g = G.ctx;
+  g.fillStyle = col + '2a'; g.beginPath(); g.arc(x, y, 16, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 2; g.lineCap = 'round'; g.lineJoin = 'round';
+  if (kind === 'sfx') icon('ui:sound', x, y, 20);
+  else if (kind === 'music') icon('ui:music', x, y, 20);
+  else if (kind === 'vib') {
+    rr(g, x - 5, y - 8, 10, 16, 2.5); g.stroke();
+    g.beginPath(); g.moveTo(x - 9, y - 4); g.lineTo(x - 11, y); g.lineTo(x - 9, y + 4); g.moveTo(x + 9, y - 4); g.lineTo(x + 11, y); g.lineTo(x + 9, y + 4); g.stroke();
+  } else if (kind === 'dmg') {
+    g.font = font(13, 900); g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 3; g.strokeStyle = '#150b22'; g.strokeText('99', x, y + 1); g.fillText('99', x, y + 1);
+  } else if (kind === 'quality') {
+    g.beginPath();
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, q = i % 2 ? 3.5 : 9; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
+    g.closePath(); g.fill();
+  } else if (kind === 'tut') {
+    g.beginPath(); g.arc(x, y, 8, 0, Math.PI * 2); g.stroke();
+    g.font = font(11, 900); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', x, y + 0.5);
+  }
+}
 function drawSettings() {
-  overlay(0.86);
-  const l = L(), S = G.settings;
-  const pw = Math.min(l.LW, 420), px = l.cx - pw / 2;
-  let y = Math.max(l.top + 10, G.VH * 0.14);
+  overlay(0.88);
+  const l = L(), S = G.settings, g = G.ctx;
+  const pw = Math.min(l.LW, 440), px = l.cx - pw / 2;
+  const rowH = 58;
+  const groups = [
+    ['声音', [
+      ['sfx', '#56f0d2', '音效', '打击、拾取等声音', 'switch', !Sfx.isMuted(), () => Sfx.toggle()],
+      ['music', '#b38bff', '背景音乐', '菜单 / 战斗 / 首领战音乐', 'switch', Sfx.isMusicOn(), () => Sfx.toggleMusic()],
+    ]],
+    ['游戏', [
+      ['vib', '#ffd166', '震动', '受伤时手机轻微震动', 'switch', S.vibrate, () => setSetting('vibrate', !S.vibrate)],
+      ['dmg', '#ff8fa3', '伤害数字', '关掉后画面更干净', 'switch', S.dmgNums, () => setSetting('dmgNums', !S.dmgNums)],
+    ]],
+    ['画面', [
+      ['quality', '#7cc8ff', '画质', S.quality === 'auto' ? '掉帧时自动降低特效' : S.quality === 'high' ? '始终开启全部特效' : '关闭光影等特效，更省电', 'quality'],
+    ]],
+  ];
+  const contentH = 44 + groups.reduce((a, [, rows]) => a + 26 + rows.length * rowH + 12, 0) + 52;
+  let y = Math.max(l.top + 10, Math.min(l.bottom - 60 - contentH, (l.top + l.bottom - 60) / 2 - contentH / 2));
   text('设置', px, y + 14, 22, C.text, 'left', 900);
   y += 44;
-  const row = (label, sub, drawCtl) => {
-    panel(px, y, pw, 56, { fill: C.panel2, r: 12 });
-    text(label, px + 16, y + (sub ? 20 : 28), 15, C.text, 'left', 700);
-    if (sub) text(sub, px + 16, y + 39, 11, C.muted, 'left', 400);
-    drawCtl(px + pw - 12, y + 10);
-    y += 64;
-  };
-  const toggle = (key, on, onTap) => (rx, ry) => button(key, rx - 84, ry, 84, 36, on ? '开' : '关', { kind: on ? 'on' : 'normal', size: 14 }, () => { onTap(); Sfx.play('click', 0); });
-  row('音效', '打击、拾取等声音', toggle('st-sfx', !Sfx.isMuted(), () => Sfx.toggle()));
-  row('背景音乐', '菜单 / 战斗 / Boss 战音乐', toggle('st-music', Sfx.isMusicOn(), () => Sfx.toggleMusic()));
-  row('震动', '受伤时手机轻微震动', toggle('st-vib', S.vibrate, () => setSetting('vibrate', !S.vibrate)));
-  row('伤害数字', '关掉后画面更干净', toggle('st-dmg', S.dmgNums, () => setSetting('dmgNums', !S.dmgNums)));
-  row('画质', S.quality === 'auto' ? '掉帧时自动降低特效' : S.quality === 'high' ? '始终开启全部特效' : '关闭光影等特效，更省电', (rx, ry) => {
-    [['auto', '自动'], ['high', '高'], ['low', '低']].forEach(([k, name], i) => {
-      button('st-q-' + k, rx - 156 + i * 54, ry, 50, 36, name, { kind: S.quality === k ? 'on' : 'normal', size: 13 }, () => { setSetting('quality', k); Sfx.play('click', 0); });
+  for (const [title, rows] of groups) {
+    text(title, px + 4, y + 9, 12, C.muted, 'left', 800);
+    y += 22;
+    const gh = rows.length * rowH;
+    g.fillStyle = 'rgba(0,0,0,0.3)'; rr(g, px, y + 3, pw, gh, 14); g.fill();
+    panel(px, y, pw, gh, { fill: '#1f1838', stroke: C.line, r: 14 });
+    rows.forEach(([kind, col, label, sub, ctl, on, onTap], i) => {
+      const ry = y + i * rowH, cy = ry + rowH / 2;
+      if (i > 0) { g.strokeStyle = C.line; g.lineWidth = 1; g.beginPath(); g.moveTo(px + 56, ry); g.lineTo(px + pw - 12, ry); g.stroke(); }
+      settingGlyph(kind, px + 30, cy, col);
+      text(label, px + 56, cy - 8, 15, C.text, 'left', 800);
+      text(sub, px + 56, cy + 11, 11, C.muted, 'left', 400);
+      if (ctl === 'switch') switchCtl('st-' + kind, on, px + pw - 14, cy, () => { onTap(); Sfx.play('click', 0); });
+      else {                                                        // 画质：分段选择器
+        const opts = [['auto', '自动'], ['high', '高'], ['low', '低']], sw = 138, sx = px + pw - 14 - sw, segw = sw / 3;
+        g.fillStyle = C.deep; rr(g, sx, cy - 15, sw, 30, 15); g.fill(); g.lineWidth = 1.5; g.strokeStyle = C.line; g.stroke();
+        opts.forEach(([k, name], j) => {
+          const onq = S.quality === k, x = sx + j * segw;
+          if (onq) { g.fillStyle = col + '33'; rr(g, x + 2, cy - 13, segw - 4, 26, 13); g.fill(); g.lineWidth = 1.5; g.strokeStyle = col; g.stroke(); }
+          text(name, x + segw / 2, cy + 0.5, 13, onq ? '#ffffff' : C.muted, 'center', 800);
+          region('st-q-' + k, x, cy - 15, segw, 30, () => { setSetting('quality', k); Sfx.play('click', 0); });
+        });
+      }
     });
-  });
-  button('st-tut', px, y, pw, 42, '下一局重新显示新手引导', { size: 13 }, () => { setSetting('tutorialDone', false); toast('下一局开始时会再显示一次引导'); });
-  y += 54;
-  button('st-back', px, Math.max(y, l.bottom - 50), pw, 46, '返回', { kind: 'primary', size: 16 }, () => { UI.screen = UI.settingsFrom || 'menu'; });
+    y += gh + 12;
+  }
+  button('st-tut', px, y, pw, 42, '下一局重新显示新手引导', { size: 13, draw: (x, yy, w, h) => settingGlyph('tut', x + 26, yy + h / 2, '#9d93c2') },
+    () => { setSetting('tutorialDone', false); toast('下一局开始时会再显示一次引导'); });
+  button('st-back', px, l.bottom - 50, pw, 46, '返回', { kind: 'primary', size: 16 }, () => { UI.screen = UI.settingsFrom || 'menu'; });
 }
 
 /* ---------------- 新手引导：第一局第 1 波，屏幕下方依次提示 ---------------- */
