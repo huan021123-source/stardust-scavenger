@@ -123,7 +123,7 @@ export function panel(x, y, w, h, o = {}) {
 }
 export function overlay(a = 0.78) { const g = G.ctx; g.fillStyle = `rgba(8,5,18,${a})`; g.fillRect(0, 0, G.VW, G.VH); }
 /* 画图标（key 见 icons.js），(x, y) 为中心 */
-export function icon(key, x, y, size) { drawIcon(G.ctx, key, x, y, size); }
+export function icon(key, x, y, size, tier) { drawIcon(G.ctx, key, x, y, size, tier); }
 
 /* 按钮：o.kind = primary | normal | danger | on；o.icon 左侧图标；o.price 显示星屑价格；o.dim 变暗但仍可点 */
 export function button(key, x, y, w, h, label, o = {}, onTap) {

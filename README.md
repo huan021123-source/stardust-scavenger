@@ -17,7 +17,7 @@
 | `js/core.js` | 战斗逻辑：刷怪、敌人 AI、Boss、伤害、掉落、商店经济 |
 | `js/render.js` | 战场绘制、武器外观、预警特效、HUD；角色 / 敌人优先用精灵，缺精灵时退回代码绘制 |
 | `js/sprites.js` | 角色 / 敌人精灵的加载与逐帧绘制 |
-| `js/sprite-data.js` + `assets/sprites/` | **Blender 预渲染精灵**：图集（角色 / 普通敌人 / Boss 三张）和帧坐标，由 Blender 工程自动生成，不要手改 |
+| `js/sprite-data.js` + `assets/sprites/` | **Blender 预渲染精灵**：图集（角色 / 普通敌人 / Boss / 武器四张）和帧坐标，由 Blender 工程自动生成，不要手改 |
 | `js/ui.js` | 全部界面：标题、选角、升级、商店、暂停、结算、弹窗 |
 | `js/ui-kit.js` | 画布界面基础件：按钮、文字折行、点击区域 |
 | `js/icons.js` | **原创矢量图标**：武器 15 + 道具 52 + 属性 16 + 界面 6，全部用代码绘制 |
@@ -64,10 +64,10 @@ python -m http.server 5179
 
 ## 加内容 / 调平衡
 
-- **新武器**：在 `WEAPONS` 里加一项（近战 `type: 'melee'`，远程写 `proj`）；战场上的外观在 `render.js` 的 `drawMeleeShape` / `drawGunShape` 里加一个 `case`，图标在 `icons.js` 里加 `'w:新id'`。
+- **新武器**：在 `WEAPONS` 里加一项（近战 `type: 'melee'`，远程写 `proj`）；外观在 Blender 工程的 `weapons.py` 里建模（旧画风的代码外观在 `render.js` 的 `drawMeleeShape` / `drawGunShape`），图标在 `icons.js` 里加 `'w:新id'`。
 - **新道具**：在 `ITEMS` 里加一项。只改属性写 `mods`；特殊效果写 `special`，再到 `core.js` 里用 `run.special.xxx` 实现；图标在 `icons.js` 里加 `'i:新id'`（忘了加会显示一个问号，图标预览页里也会标出"缺"）。
 - **新角色**：在 `CHARACTERS` 里加一项，配件外观在 `render.js` 的 `drawRobot` 里画（旧画风 / 精灵缺失时用）。
-- **角色 / 敌人模型**：在 Blender 工程 `D:\Blender\Project\星屑拾荒者\scripts\` 里改：`build.py` 建模并渲染（`blender -b -P build.py -- <渲染目录> c_新角色id`，敌人用 `e_` 前缀），`pack.py` 打包图集并生成 `js/sprite-data.js`（`python pack.py <渲染目录> <游戏目录>`），`sheet.py` 出对比图。
+- **角色 / 敌人模型**：在 Blender 工程 `D:\Blender\Project\星屑拾荒者\scripts\` 里改：`build.py` 建模并渲染（`blender -b -P build.py -- <渲染目录> c_新角色id`，敌人用 `e_` 前缀），`pack.py` 打包图集并生成 `js/sprite-data.js`（`python pack.py <渲染目录> <游戏目录>`），`sheet.py` 出对比图；武器在 `weapons.py` 里（`blender -b -P weapons.py -- <武器渲染目录>`，每把 4 个品阶各一张，渲染完同样跑一次 `pack.py`）。
 - **解锁条件**：`ui.js` 的 `UNLOCKS` 列表。角色写角色 id，装备写 `'w:武器id'` / `'i:道具id'`；未解锁的装备不会进商店。
 - **难度曲线**：`data.js` 末尾的 `spawnRate`、`enemyHpMul`、`enemyDmgMul`、`priceMul`、`dropRate`。
 

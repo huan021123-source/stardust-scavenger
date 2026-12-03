@@ -7,6 +7,7 @@
 import { WEAPONS, ITEMS, STAT_DEFS } from './data.js';
 import { createOffscreenCanvas } from './platform.js';
 import { TAU, rr, ell } from './util.js';
+import { weaponSprite, drawWeaponIcon } from './sprites.js';
 
 const OL = '#1b1430';                                   // 描边色
 const M1 = '#e3e9ef', M2 = '#aab6c4', M3 = '#6f7c8c';   // 金属色（亮 / 中 / 暗）
@@ -731,7 +732,11 @@ function buildAtlas() {
 }
 
 /* 在 (x, y) 居中画一个 size 大小的图标 */
-export function drawIcon(ctx, key, x, y, size) {
+export function drawIcon(ctx, key, x, y, size, tier = 0) {
+  if (key.startsWith('w:')) {                     // 武器优先用 Blender 精灵（按品阶换色）
+    const ws = weaponSprite(key.slice(2));
+    if (ws) { drawWeaponIcon(ctx, ws, tier, x, y, size); return; }
+  }
   if (!atlas) buildAtlas();
   const i = index[key];
   if (i == null) return;

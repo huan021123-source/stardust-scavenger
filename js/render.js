@@ -8,7 +8,7 @@ import { Sfx } from './audio.js';
 import { pauseGame } from './core.js';
 import { TAU, rand, clamp, mulberry32, rr, circ, ell } from './util.js';
 import { textStroke, region, isPressed, dustIcon, icon } from './ui-kit.js';
-import { sprite, frameIndex, drawFrame } from './sprites.js';
+import { sprite, frameIndex, drawFrame, weaponSprite, drawWeapon } from './sprites.js';
 
 let ctx = null, W = null, run = null;
 
@@ -1189,11 +1189,15 @@ function drawWeapons() {
         ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(reach + 18, 0); ctx.stroke();
         ctx.globalAlpha = 1;
       }
-      drawMeleeShape(w.id, reach, tc, def.color);
+      const ws = weaponSprite(w.id);
+      if (ws) { if (Math.cos(ang) < 0) ctx.scale(1, -1); drawWeapon(ctx, ws, w.tier, reach); }
+      else drawMeleeShape(w.id, reach, tc, def.color);
     } else {
       ctx.rotate(w.aim);
       if (Math.cos(w.aim) < 0) ctx.scale(1, -1);
-      drawGunShape(w.id, -w.recoil * 5, tc, def.color);
+      const ws = weaponSprite(w.id);
+      if (ws) drawWeapon(ctx, ws, w.tier, -w.recoil * 5);
+      else drawGunShape(w.id, -w.recoil * 5, tc, def.color);
     }
     ctx.restore();
   }

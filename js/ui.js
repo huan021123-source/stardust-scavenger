@@ -261,10 +261,10 @@ function card(x, y, w, h, tc, locked) {
     g.restore();
   }
 }
-function iconBox(x, y, s, key) {
+function iconBox(x, y, s, key, tier) {
   const g = G.ctx;
   g.fillStyle = 'rgba(255,255,255,0.07)'; rr(g, x, y, s, s, s * 0.25); g.fill();
-  icon(key, x + s / 2, y + s / 2, s * 0.86);
+  icon(key, x + s / 2, y + s / 2, s * 0.86, tier);
 }
 function slotBox(x, y, s, tc, dashed) {
   const g = G.ctx;
@@ -298,7 +298,7 @@ function itemIcon(id, x, y, s) {
 function weaponIcon(w, x, y, s) {
   const d = WEAPONS[w.id], tc = TIER_COLORS[w.tier];
   slotBox(x, y, s, tc);
-  icon('w:' + w.id, x + s / 2, y + s / 2 - s * 0.03, s * 0.8);
+  icon('w:' + w.id, x + s / 2, y + s / 2 - s * 0.03, s * 0.8, w.tier);
   text(TIER_ROMAN[w.tier], x + s - 5, y + s - 7, Math.max(9, s * 0.2), tc, 'right', 800);
 }
 /* 一行行排开的标签（自动换行），返回占用高度；measureOnly 时只计算不绘制 */
@@ -789,7 +789,7 @@ function drawOffer(o, i, x, y, w, h) {
   const isW = o.kind === 'weapon', def = isW ? WEAPONS[o.id] : ITEMS[o.id], tc = TIER_COLORS[o.tier];
   card(x, y, w, h, tc, o.locked);
   region('offer' + i, x, y, w, h, () => { UI.modal = { type: 'offer', i }; });
-  iconBox(x + 8, y + 8, 34, (isW ? 'w:' : 'i:') + o.id);
+  iconBox(x + 8, y + 8, 34, (isW ? 'w:' : 'i:') + o.id, o.tier);
   segLine([[def.name, tc], [isW ? ' ' + TIER_ROMAN[o.tier] : '', tc]], x + 48, y + 18, 14, w - 54, 800);
   text(isW ? `${def.type === 'melee' ? '近战' : '远程'}武器 · ${TIER_NAMES[o.tier]}` : `道具 · ${TIER_NAMES[o.tier]}`, x + 48, y + 35, 11, C.muted, 'left', 400);
   let ly = y + 50;
@@ -1041,7 +1041,7 @@ function drawDetailModal(m, l) {
   const lines = layoutEntries(entries, mw - 32, 13);
   const ph = 16 + 46 + 12 + lines.length * 20 + 16 + 42 + 16;
   const { px, py } = modalPanel(l, mw, ph, tc);
-  iconBox(px + 16, py + 16, 44, (isW ? 'w:' : 'i:') + id);
+  iconBox(px + 16, py + 16, 44, (isW ? 'w:' : 'i:') + id, tier);
   segLine([[def.name, tc], [isW ? ' ' + TIER_ROMAN[tier] : '', tc]], px + 70, py + 30, 17, mw - 86, 800);
   const owned = !isW && run.items[id] ? ` · 已有 ×${run.items[id]}` : '';
   text(isW ? `${def.type === 'melee' ? '近战' : '远程'}武器 · ${TIER_NAMES[tier]}` : `道具 · ${TIER_NAMES[tier]}${owned}`, px + 70, py + 50, 12, C.muted, 'left', 400);
