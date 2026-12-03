@@ -294,7 +294,7 @@ export const ITEMS = {
   /* ---- 需要解锁的强力道具：收益大，代价也大 ---- */
   overdrive: { name: '超载核心', rarity: 4, price: 120, mods: { atkSpd: 40, dmgPct: 20 }, special: { hpDrain: 1 }, max: 1, desc: '每 3 秒流失 1 点生命（不会因此死亡）' },
   aegis:     { name: '神盾阵列', rarity: 4, price: 115, mods: { armor: 10, maxHp: 10, speed: -15, atkSpd: -10 }, special: { shield: 1 }, max: 1, desc: '额外一层护盾，但非常笨重' },
-  chrono:    { name: '时停怀表', rarity: 3, price: 75, mods: { dmgPct: -8 }, special: { freeze: 1 }, max: 1, desc: '每 12 秒冻结全场敌人 1.5 秒（Boss 只减速）' },
+  chrono:    { name: '时停怀表', rarity: 3, price: 75, mods: { dmgPct: -8 }, special: { freeze: 1 }, max: 1, desc: '每 12 秒冻结全场敌人 1.5 秒（首领只减速）' },
   goldheart: { name: '黄金心脏', rarity: 4, price: 100, mods: { maxHp: 25, regen: 6, harvest: -10, dmgPct: -5 }, max: 1, desc: '大幅提升生存，但收获减少' },
 };
 

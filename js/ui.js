@@ -14,6 +14,7 @@ import { setSetting } from './settings.js';
 import { shuffle, tierVal, clamp, rr } from './util.js';
 import * as core from './core.js';
 import { drawRobot } from './render.js';
+import { sprite, frameIndex, drawFrame } from './sprites.js';
 import { C, font, region, button, text, measure, wrap, segLine, dustIcon, dustPill, drawGem, panel, overlay, icon, isPressed } from './ui-kit.js';
 
 /* ---------------- 本地纪录 ---------------- */
@@ -838,7 +839,7 @@ const HELP = [
   ['攻击', '全自动，每把武器各自瞄准射程内最近的敌人'],
   ['波次', '撑到倒计时结束即过关，共 20 波；第 5 / 10 / 15 / 18 波有精英，第 20 波要击败星屑虫后'],
   ['新敌人', '自爆虫靠近会闪烁后爆炸；狙击虫亮红色激光时快躲开；钻地虫在地下打不到，会从脚边钻出'],
-  ['无尽', '通关后可以带着当前构筑继续挑战无尽模式，每 5 波出精英，每 10 波轮流出现三个 Boss'],
+  ['无尽', '通关后可以带着当前构筑继续挑战无尽模式，每 5 波出精英，每 10 波轮流出现三个首领'],
   ['解锁', '共 24 个角色，一半需要解锁；强力武器 / 道具要用指定角色通关才会出现在商店。标题页的「解锁图鉴」里能看到全部条件和进度'],
   ['回复塔', '难度较高时可以买回复塔：每波开始在身边部署，站在绿圈里会持续回血'],
   ['星屑', '敌人掉落，既是货币也是经验，靠近会自动吸取；波次结束时地上的星屑自动收回'],
@@ -971,22 +972,116 @@ function drawTutorial(dt) {
   text(`新手引导 ${tu.step + 1}/${TUT_STEPS.length}`, x + w - 10, y - 9, 11, C.accent, 'right', 700);
 }
 
-function drawHelp() {
-  overlay(0.82);
-  const l = L();
-  const pw = Math.min(l.LW, 560), px = l.cx - pw / 2;
-  const rows = HELP.map(([k, v]) => ({ k, lines: wrap(v, pw - 84, 13, 400) }));
-  const ph = 60 + rows.reduce((a, r) => a + r.lines.length * 19 + 10, 0) + 70;
-  const py = clamp(G.VH / 2 - ph / 2, l.top, Math.max(l.top, l.bottom - ph));
-  panel(px, py, pw, ph, { r: 16 });
-  text('玩法说明', px + 20, py + 30, 20, C.text, 'left', 900);
-  let y = py + 58;
-  for (const r of rows) {
-    text(r.k, px + 20, y + 9, 14, C.accent, 'left', 800);
-    r.lines.forEach((s, i) => text(s, px + 64, y + 9 + i * 19, 13, C.text, 'left', 400));
-    y += r.lines.length * 19 + 10;
+/* 玩法说明分组：[页签名, 主题色, [条目名, 图标]...]；条目文字取自 HELP */
+const HELP_TABS = [
+  ['操作', '#56f0d2', [['移动', 's:speed'], ['攻击', 's:dmgPct'], ['星屑', 'gem'], ['回复', 's:regen']]],
+  ['成长', '#ffd166', [['升级', 't:↑'], ['商店', 'i:toolbox'], ['合成', 't:合'], ['套装', 't:套']]],
+  ['关卡', '#ff8fa3', [['波次', 't:20'], ['新敌人', 's:armor'], ['无尽', 't:∞'], ['回复塔', 'i:healtower']]],
+  ['其他', '#b38bff', [['解锁', 'ui:unlock'], ['存档', 't:存']]],
+];
+const HELP_TEXT = Object.fromEntries(HELP);
+function drawHelpScene(tab, x, y, w, h, col) {
+  const g = G.ctx, t = UI.t, cx = x + w / 2, fy = y + h - 30;
+  g.fillStyle = 'rgba(0,0,0,0.3)'; rr(g, x, y + 3, w, h, 14); g.fill();
+  const bg = g.createLinearGradient(0, y, 0, y + h);
+  bg.addColorStop(0, '#1a1430'); bg.addColorStop(1, col + '30');
+  g.fillStyle = bg; rr(g, x, y, w, h, 14); g.fill();
+  g.lineWidth = 1.5; g.strokeStyle = C.line; g.stroke();
+  g.save(); rr(g, x, y, w, h, 14); g.clip();
+  const pg = g.createRadialGradient(cx, fy, 0, cx, fy, w * 0.45);
+  pg.addColorStop(0, col + '40'); pg.addColorStop(1, col + '00');
+  g.fillStyle = pg; g.beginPath(); g.ellipse(cx, fy, w * 0.45, 22, 0, 0, Math.PI * 2); g.fill();
+  const k = Math.min(2.2, (h - 50) / 60);
+  if (tab === 0) {                                                // 操作：角色在走，星屑绕圈
+    const ch = CHARACTERS.find(c => c.id === UI.selChar) || CHARACTERS[0];
+    for (let i = 0; i < 6; i++) {
+      const a = t * 0.8 + i / 6 * Math.PI * 2, gx = cx + Math.cos(a) * 34 * k, gy = fy - 20 * k + Math.sin(a) * 9 * k;
+      if (Math.sin(a) < 0) drawGem(g, gx, gy, 4 + k * 1.5, Math.sin(t + i) * 0.3);
+    }
+    g.save(); g.translate(cx, fy - 17 * k); g.scale(k, k); drawRobot(g, ch, { face: 1, t, moving: true, walkT: t * 9 }); g.restore();
+    for (let i = 0; i < 6; i++) {
+      const a = t * 0.8 + i / 6 * Math.PI * 2, gx = cx + Math.cos(a) * 34 * k, gy = fy - 20 * k + Math.sin(a) * 9 * k;
+      if (Math.sin(a) >= 0) drawGem(g, gx, gy, 4 + k * 1.5, Math.sin(t + i) * 0.3);
+    }
+  } else if (tab === 1) {                                         // 成长：同一把武器的 4 个品阶
+    const n = 4, step = Math.min(78, (w - 30) / n), s2 = step * 0.78, x0 = cx - step * (n - 1) / 2;
+    for (let i = 0; i < n; i++) {
+      const ix = x0 + i * step, iy = y + h / 2 - 8 + Math.sin(t * 2 + i) * 3, tc = TIER_COLORS[i];
+      const gl = g.createRadialGradient(ix, iy, 0, ix, iy, s2 * 0.7);
+      gl.addColorStop(0, tc + '55'); gl.addColorStop(1, tc + '00');
+      g.fillStyle = gl; g.fillRect(ix - s2, iy - s2, s2 * 2, s2 * 2);
+      icon('w:shotgun', ix, iy, s2 * 0.9, i);
+      text(TIER_ROMAN[i] + ' ' + TIER_NAMES[i], ix, iy + s2 * 0.62, 11, tc, 'center', 800);
+      if (i < n - 1) text('›', ix + step / 2, iy, 18, C.muted, 'center', 900);
+    }
+  } else if (tab === 2) {                                         // 关卡：虫群，最后是虫后
+    const list = [['crawler', 34], ['spitter', 38], ['bomber', 34], ['brute', 50], ['queen', 74]];
+    const total = list.reduce((a, [, s3]) => a + s3, 0) + 12 * (list.length - 1);
+    const kk = Math.min(1, (w - 30) / total, (h - 40) / 100);
+    let ex = cx - total * kk / 2;
+    for (const [id, sz] of list) {
+      const sp = sprite(id), s3 = sz * kk, ey = fy - s3 * 0.45;
+      if (sp) drawFrame(g, sp, frameIndex(true, t, t * 7 + ex), ex + s3 / 2, ey, s3 / (sp.s.w / sp.s.k) * 1.25, false, 0);
+      ex += s3 + 12 * kk;
+    }
+  } else {                                                        // 其他：角色合影
+    const ids = ['rivet', 'canister', 'spark', 'magnet', 'cog'];
+    const step = Math.min(64, (w - 20) / ids.length), kk = Math.min(1.5, step / 40, (h - 50) / 60);
+    ids.forEach((id, i) => {
+      const ch = CHARACTERS.find(c => c.id === id), ix = cx + (i - (ids.length - 1) / 2) * step;
+      g.save(); g.translate(ix, fy - 17 * kk - (i % 2 ? 0 : 6)); g.scale(kk, kk); drawRobot(g, ch, { face: 1, t: t + i }); g.restore();
+    });
   }
-  button('h-ok', px + 20, py + ph - 60, pw - 40, 44, '知道了', { kind: 'primary', size: 16 }, () => { UI.screen = 'menu'; });
+  g.restore();
+}
+function drawHelp() {
+  overlay(0.88);
+  const l = L(), g = G.ctx;
+  const pw = Math.min(l.LW, 520), px = l.cx - pw / 2;
+  UI.helpTab = UI.helpTab || 0;
+  let y = l.top;
+  text('玩法说明', px, y + 14, 22, C.text, 'left', 900);
+  y += 40;
+  {                                                               // 页签
+    const tw = pw / HELP_TABS.length;
+    g.fillStyle = C.deep; rr(g, px, y, pw, 38, 19); g.fill(); g.lineWidth = 1.5; g.strokeStyle = C.line; g.stroke();
+    HELP_TABS.forEach(([name, col], i) => {
+      const on = UI.helpTab === i, x = px + i * tw;
+      if (on) { g.fillStyle = col + '2e'; rr(g, x + 3, y + 3, tw - 6, 32, 16); g.fill(); g.lineWidth = 2; g.strokeStyle = col; g.stroke(); }
+      text(name, x + tw / 2, y + 19.5, 14, on ? '#ffffff' : C.muted, 'center', 800);
+      region('h-t' + i, x, y, tw, 38, () => { if (UI.helpTab !== i) { UI.helpTab = i; Sfx.play('click', 0); } });
+    });
+  }
+  y += 50;
+  const [, col, items] = HELP_TABS[UI.helpTab];
+  for (const [key, ic] of items) {
+    const lines = wrap(HELP_TEXT[key] || '', pw - 86, 13, 400);
+    const h = Math.max(64, 34 + lines.length * 19);
+    g.fillStyle = 'rgba(0,0,0,0.3)'; rr(g, px, y + 3, pw, h, 14); g.fill();
+    panel(px, y, pw, h, { fill: '#1f1838', stroke: C.line, r: 14 });
+    g.fillStyle = col; rr(g, px, y + 14, 3, h - 28, 2); g.fill();
+    const cx = px + 34, cy = y + 32;                              // 图标圆
+    g.fillStyle = col + '26'; g.beginPath(); g.arc(cx, cy, 20, 0, Math.PI * 2); g.fill();
+    g.lineWidth = 1.5; g.strokeStyle = col + '88'; g.stroke();
+    if (ic === 'gem') drawGem(g, cx, cy, 13);
+    else if (ic.startsWith('t:')) {
+      const s2 = ic.slice(2), fs = s2.length > 1 ? 15 : 19;
+      g.font = font(fs, 900); g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = '#150b22'; g.strokeText(s2, cx, cy + 1);
+      g.fillStyle = col; g.fillText(s2, cx, cy + 1);
+    } else icon(ic, cx, cy, 26);
+    text(key, px + 68, y + 20, 15, '#ffffff', 'left', 800);
+    lines.forEach((s2, i) => text(s2, px + 68, y + 41 + i * 19, 13, '#d9d2f5', 'left', 400));
+    y += h + 8;
+  }
+  // 插图：用剩下的空间画一幅小场景
+  const by = l.bottom - 48, sh = Math.min(220, by - 12 - y);
+  if (sh >= 120) drawHelpScene(UI.helpTab, px, y + 4, pw, sh - 4, col);
+  // 翻页按钮
+  const last = UI.helpTab >= HELP_TABS.length - 1;
+  button('h-ok', px, by, pw, 46, last ? '知道了' : `下一页 · ${HELP_TABS[UI.helpTab + 1][0]}`, { kind: last ? 'primary' : 'normal', size: 16 },
+    () => { if (last) { UI.screen = 'menu'; UI.helpTab = 0; } else UI.helpTab++; Sfx.play('click', 0); });
+  if (!last) button('h-skip', px + pw - 70, l.top, 70, 30, '跳过', { size: 12 }, () => { UI.screen = 'menu'; UI.helpTab = 0; });
 }
 
 function drawLevelUp() {
@@ -1451,12 +1546,36 @@ function drawEnd() {
 /* =========================================================
  *  弹窗
  * ========================================================= */
-function modalPanel(l, mw, ph, tc) {
-  const px = l.cx - mw / 2;
+function modalPanel(l, mw, ph, tc, noClose) {
+  const g = G.ctx, px = l.cx - mw / 2;
   const py = clamp(G.VH / 2 - ph / 2, l.top, Math.max(l.top, l.bottom - ph));
-  panel(px, py, mw, ph, { stroke: tc || C.line2, lw: 2, r: 16 });
+  const col = tc || C.line2;
+  g.fillStyle = 'rgba(0,0,0,0.45)'; rr(g, px, py + 5, mw, ph, 18); g.fill();       // 厚边投影
+  const bg = g.createLinearGradient(0, py, 0, py + ph);
+  bg.addColorStop(0, '#2c2250'); bg.addColorStop(1, '#17122b');
+  g.fillStyle = bg; rr(g, px, py, mw, ph, 18); g.fill();
+  g.save(); rr(g, px, py, mw, ph, 18); g.clip();
+  const hg = g.createLinearGradient(0, py, 0, py + 80);                                // 顶部一抹主题色
+  hg.addColorStop(0, col + '38'); hg.addColorStop(1, col + '00');
+  g.fillStyle = hg; g.fillRect(px, py, mw, 80);
+  g.fillStyle = col; g.fillRect(px, py, mw, 3);
+  g.restore();
+  g.lineWidth = 2; g.strokeStyle = col + 'cc'; rr(g, px, py, mw, ph, 18); g.stroke();
   region('modal-panel', px, py, mw, ph, null);
+  if (!noClose) {                                                                      // 右上角关闭
+    const cx = px + mw - 22, cy = py + 22, pr = isPressed('m-x');
+    g.fillStyle = pr ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.08)'; g.beginPath(); g.arc(cx, cy, 13, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = C.muted; g.lineWidth = 2; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(cx - 4.5, cy - 4.5); g.lineTo(cx + 4.5, cy + 4.5); g.moveTo(cx + 4.5, cy - 4.5); g.lineTo(cx - 4.5, cy + 4.5); g.stroke();
+    region('m-x', cx - 18, cy - 18, 36, 36, closeModal);
+  }
   return { px, py };
+}
+/* 弹窗标题：左侧小色条 + 文字 */
+function modalTitle(s2, px, py, col) {
+  const g = G.ctx;
+  g.fillStyle = col || C.accent; rr(g, px + 16, py + 18, 4, 18, 2); g.fill();
+  text(s2, px + 28, py + 28, 17, '#ffffff', 'left', 900);
 }
 function closeModal() { UI.modal = null; }
 /* 解锁图鉴里查看装备（不在对局中，只展示基础数值） */
@@ -1473,12 +1592,12 @@ function drawViewModal(m, l) {
     rows.push([`价格 ${def.price} 起${def.max ? ` · 最多持有 ${def.max} 个` : ''}`, C.text]);
   }
   const desc = wrap(def.desc || '', mw - 32, 13, 400);
-  const ph = 16 + 46 + 14 + rows.length * 20 + desc.length * 19 + 16 + 42 + 16;
+  const ph = 16 + 50 + 14 + rows.length * 20 + desc.length * 19 + 16 + 42 + 16;
   const { px, py } = modalPanel(l, mw, ph, tc);
-  iconBox(px + 16, py + 16, 44, m.id);
-  text(def.name, px + 70, py + 30, 17, tc, 'left', 800);
-  text(isW ? `${def.type === 'melee' ? '近战' : '远程'}武器` : `道具 · ${TIER_NAMES[tier]}`, px + 70, py + 50, 12, C.muted, 'left', 400);
-  let y = py + 84;
+  heroIcon(px + 16, py + 16, 48, m.id, tier, tc);
+  text(def.name, px + 74, py + 32, 17, '#ffffff', 'left', 900);
+  text(isW ? `${def.type === 'melee' ? '近战' : '远程'}武器` : `道具 · ${TIER_NAMES[tier]}`, px + 74, py + 52, 12, tc, 'left', 700);
+  let y = py + 88;
   rows.forEach(([t, c]) => { text(t, px + 16, y, 13, c, 'left', 600); y += 20; });
   desc.forEach(t => { text(t, px + 16, y, 13, C.spec, 'left', 400); y += 19; });
   button('mv-close', px + 16, py + ph - 58, mw - 32, 42, '关闭', { size: 14 }, closeModal);
@@ -1492,7 +1611,7 @@ function drawDetailModal(m, l) {
     if (!o || o.sold) { closeModal(); return; }
     isW = o.kind === 'weapon'; id = o.id; tier = o.tier;
     entries = isW ? weaponEntries(id, tier, true, true) : itemEntries(id, true);
-    btns.push({ key: 'md-buy', label: '购买', price: o.price, kind: 'primary', dim: run.stardust < o.price, tap: () => { if (buy(m.i)) closeModal(); } });
+    btns.push({ key: 'md-buy', label: '购买', price: o.price, kind: run.stardust >= o.price ? 'gold' : 'normal', dim: run.stardust < o.price, tap: () => { if (buy(m.i)) closeModal(); } });
     btns.push({ key: 'md-lock', label: o.locked ? '已锁定' : '锁定', icon: o.locked ? 'ui:lock' : 'ui:unlock', tap: () => toggleLock(m.i) });
   } else {
     const w = run.weapons[m.i];
@@ -1506,13 +1625,17 @@ function drawDetailModal(m, l) {
   const def = isW ? WEAPONS[id] : ITEMS[id], tc = TIER_COLORS[tier];
   const mw = Math.min(360, l.LW);
   const lines = layoutEntries(entries, mw - 32, 13);
-  const ph = 16 + 46 + 12 + lines.length * 20 + 16 + 42 + 16;
+  const ph = 16 + 50 + 12 + lines.length * 20 + 14 + 16 + 42 + 16;
   const { px, py } = modalPanel(l, mw, ph, tc);
-  iconBox(px + 16, py + 16, 44, (isW ? 'w:' : 'i:') + id, tier);
-  segLine([[def.name, tc], [isW ? ' ' + TIER_ROMAN[tier] : '', tc]], px + 70, py + 30, 17, mw - 86, 800);
+  heroIcon(px + 16, py + 16, 48, (isW ? 'w:' : 'i:') + id, tier, tc);
+  segLine([[def.name, '#ffffff'], [isW ? ' ' + TIER_ROMAN[tier] : '', tc]], px + 74, py + 32, 17, mw - 120, 900);
   const owned = !isW && run.items[id] ? ` · 已有 ×${run.items[id]}` : '';
-  text(isW ? `${def.type === 'melee' ? '近战' : '远程'}武器 · ${TIER_NAMES[tier]}` : `道具 · ${TIER_NAMES[tier]}${owned}`, px + 70, py + 50, 12, C.muted, 'left', 400);
-  lines.forEach((segs, k) => segLine(segs, px + 16, py + 84 + k * 20, 13, mw - 32));
+  text(isW ? `${def.type === 'melee' ? '近战' : '远程'}武器 · ${TIER_NAMES[tier]}` : `道具 · ${TIER_NAMES[tier]}${owned}`, px + 74, py + 52, 12, tc, 'left', 700);
+  {
+    const g = G.ctx;                                              // 说明区：深色内框
+    g.fillStyle = 'rgba(8,5,18,0.45)'; rr(g, px + 10, py + 74, mw - 20, lines.length * 20 + 14, 10); g.fill();
+  }
+  lines.forEach((segs, k) => segLine(segs, px + 18, py + 91 + k * 20, 13, mw - 36));
   const gap = 8, bw = (mw - 32 - gap * (btns.length - 1)) / btns.length, by = py + ph - 16 - 42;
   btns.forEach((b, k) => button(b.key, px + 16 + k * (bw + gap), by, bw, 42, b.label, { kind: b.kind, price: b.price, dim: b.dim, icon: b.icon, size: 14 }, b.tap));
 }
@@ -1526,8 +1649,8 @@ function drawItemsModal(l) {
   const lines = sel ? layoutEntries(itemEntries(sel), mw - 32, 13) : [];
   const detailH = sel ? 30 + lines.length * 19 : 22;
   const ph = 16 + 30 + rows * (is + gap) + 10 + detailH + 14 + 42 + 16;
-  const { px, py } = modalPanel(l, mw, ph);
-  text(`已有道具（${ids.reduce((a, id) => a + G.run.items[id], 0)} 件）`, px + 16, py + 28, 16, C.text, 'left', 800);
+  const { px, py } = modalPanel(l, mw, ph, '#4fc3f7');
+  modalTitle(`已有道具 · ${ids.reduce((a, id) => a + G.run.items[id], 0)} 件`, px, py, '#4fc3f7');
   const gy = py + 48;
   ids.forEach((id, i) => {
     const x = px + 16 + (i % cols) * (is + gap), y = gy + Math.floor(i / cols) * (is + gap);
@@ -1537,7 +1660,8 @@ function drawItemsModal(l) {
   });
   let y = gy + rows * (is + gap) + 10;
   if (sel) {
-    const it = ITEMS[sel];
+    const it = ITEMS[sel], g = G.ctx;
+    g.fillStyle = 'rgba(8,5,18,0.45)'; rr(g, px + 10, y - 6, mw - 20, detailH + 4, 10); g.fill();
     icon('i:' + sel, px + 27, y + 10, 24);
     segLine([[it.name, TIER_COLORS[it.rarity - 1]], [` · ${TIER_NAMES[it.rarity - 1]}`, C.muted]], px + 44, y + 10, 14, mw - 60, 800);
     y += 28;
@@ -1554,12 +1678,16 @@ function drawStatsModal(l) {
   const tipLines = sel ? wrap(statTip(sel, Math.round(s[sel] * 10) / 10), mw - 32, 12, 400) : ['点某一项查看说明'];
   const ph = 16 + 30 + STAT_DEFS.length * rowH + 10 + tipLines.length * 17 + 14 + 42 + 16;
   const { px, py } = modalPanel(l, mw, ph);
-  text(`属性 · Lv.${run.level}`, px + 16, py + 28, 16, C.text, 'left', 800);
+  modalTitle(`属性 · Lv.${run.level}`, px, py, C.accent);
   let y = py + 48;
   for (const d of STAT_DEFS) {
     const v = Math.round(s[d.key] * 10) / 10;
     const col = d.key === 'maxHp' || v > 0 ? C.pos : v < 0 ? C.neg : '#6f6796';
-    if (d.key === sel) { const g = G.ctx; g.fillStyle = 'rgba(86,240,210,0.12)'; rr(g, px + 8, y, mw - 16, rowH, 6); g.fill(); }
+    {
+      const g = G.ctx, k = STAT_DEFS.indexOf(d);                 // 隔行底色 + 选中高亮
+      if (d.key === sel) { g.fillStyle = 'rgba(86,240,210,0.16)'; rr(g, px + 8, y, mw - 16, rowH, 6); g.fill(); g.lineWidth = 1.5; g.strokeStyle = 'rgba(86,240,210,0.5)'; g.stroke(); }
+      else if (k % 2 === 0) { g.fillStyle = 'rgba(255,255,255,0.035)'; rr(g, px + 8, y, mw - 16, rowH, 6); g.fill(); }
+    }
     icon('s:' + d.key, px + 26, y + rowH / 2, Math.min(22, rowH));
     text(d.label, px + 42, y + rowH / 2, 13, C.text, 'left', 500);
     text(`${v}${d.pct ? '%' : ''}`, px + mw - 18, y + rowH / 2, 13, col, 'right', 800);
@@ -1567,7 +1695,8 @@ function drawStatsModal(l) {
     y += rowH;
   }
   y += 10;
-  tipLines.forEach((t, i) => text(t, px + 16, y + 8 + i * 17, 12, sel ? C.spec : C.muted, 'left', 400));
+  { const g = G.ctx; g.fillStyle = 'rgba(8,5,18,0.45)'; rr(g, px + 10, y - 4, mw - 20, tipLines.length * 17 + 8, 8); g.fill(); }
+  tipLines.forEach((t, i) => text(t, px + 18, y + 8 + i * 17, 12, sel ? C.spec : C.muted, 'left', 400));
   button('st-close', px + 16, py + ph - 58, mw - 32, 42, '关闭', { size: 14 }, closeModal);
 }
 
@@ -1584,14 +1713,15 @@ function drawSetsModal(l) {
     const members = Object.keys(WEAPONS).filter(id => (WEAPONS[id].tags || []).includes(s.key)).map(id => WEAPONS[id].name).join('、');
     return { s, st, lines, members: wrap(members, mw - 32, 11, 400) };
   });
-  const ph = 16 + 30 + rows.reduce((a, r) => a + 24 + r.lines.length * 18 + r.members.length * 15 + 10, 0) + 14 + 42 + 16;
-  const { px, py } = modalPanel(l, mw, ph);
-  text('武器套装', px + 16, py + 28, 16, C.text, 'left', 800);
-  text('同标签武器越多加成越高', px + mw - 16, py + 28, 11, C.muted, 'right', 400);
-  let y = py + 50;
+  const ph = 16 + 44 + rows.reduce((a, r) => a + 24 + r.lines.length * 18 + r.members.length * 15 + 10, 0) + 14 + 42 + 16;
+  const { px, py } = modalPanel(l, mw, ph, C.gold);
+  modalTitle('武器套装', px, py, C.gold);
+  text('同标签武器越多加成越高', px + 28, py + 48, 11, C.muted, 'left', 400);
+  let y = py + 64;
   for (const r of rows) {
-    text(`${r.st.name}`, px + 16, y + 10, 15, r.st.color, 'left', 800);
-    text(`当前 ${r.s.count} 件${r.s.next ? ` · 下一档 ${r.s.next} 件` : ' · 已满'}`, px + mw - 16, y + 10, 11, C.muted, 'right', 400);
+    { const g = G.ctx; g.fillStyle = r.st.color + '1c'; rr(g, px + 10, y - 2, mw - 20, 24 + r.lines.length * 18 + r.members.length * 15 + 4, 10); g.fill(); }
+    text(`${r.st.name}`, px + 18, y + 10, 15, r.st.color, 'left', 800);
+    text(`当前 ${r.s.count} 件${r.s.next ? ` · 下一档 ${r.s.next} 件` : ' · 已满'}`, px + mw - 18, y + 10, 11, C.muted, 'right', 400);
     y += 24;
     for (const ln of r.lines) { text(ln.s, px + 24, y + 8, 12, ln.on ? C.pos : C.muted, 'left', ln.on ? 700 : 400); y += 18; }
     for (const m of r.members) { text(m, px + 24, y + 7, 11, '#6f6796', 'left', 400); y += 15; }
@@ -1601,11 +1731,15 @@ function drawSetsModal(l) {
 }
 
 function drawConfirm(m, l) {
-  const mw = Math.min(320, l.LW);
+  const g = G.ctx, mw = Math.min(320, l.LW);
   const lines = wrap(m.msg, mw - 40, 14, 500);
-  const ph = 30 + lines.length * 22 + 20 + 44 + 18;
-  const { px, py } = modalPanel(l, mw, ph);
-  lines.forEach((s, i) => text(s, px + mw / 2, py + 34 + i * 22, 14, C.text, 'center', 500));
+  const ph = 76 + lines.length * 22 + 20 + 44 + 18;
+  const { px, py } = modalPanel(l, mw, ph, '#ff6b81', true);
+  const cx = px + mw / 2, cy = py + 40;                           // 警示图标
+  g.fillStyle = 'rgba(255,107,129,0.18)'; g.beginPath(); g.arc(cx, cy, 22, 0, Math.PI * 2); g.fill();
+  g.lineWidth = 2; g.strokeStyle = '#ff6b81'; g.stroke();
+  g.font = font(24, 900); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ff8fa3'; g.fillText('!', cx, cy + 1);
+  lines.forEach((s2, i) => text(s2, cx, py + 82 + i * 22, 14, C.text, 'center', 600));
   const bw = (mw - 40) / 2, by = py + ph - 18 - 44;
   button('cf-no', px + 16, by, bw, 44, '取消', {}, closeModal);
   button('cf-yes', px + 24 + bw, by, bw, 44, '确定', { kind: 'danger' }, () => { UI.modal = null; m.onYes(); });
@@ -1616,6 +1750,15 @@ function drawModal() {
   region('modal-bg', 0, 0, G.VW, G.VH, closeModal);
   G.ctx.fillStyle = 'rgba(5,3,12,0.6)';
   G.ctx.fillRect(0, 0, G.VW, G.VH);
+  const now = Date.now() / 1000;                                   // 弹出：轻微放大 + 淡入（用真实时钟，暂停时也会播完）
+  if (m._t0 == null) m._t0 = now;
+  const k = clamp((now - m._t0) / 0.16, 0, 1), e = 0.9 + 0.1 * (1 - (1 - k) * (1 - k));
+  G.ctx.save(); G.ctx.globalAlpha = k;
+  G.ctx.translate(G.VW / 2, G.VH / 2); G.ctx.scale(e, e); G.ctx.translate(-G.VW / 2, -G.VH / 2);
+  drawModalBody(m, l);
+  G.ctx.restore();
+}
+function drawModalBody(m, l) {
   if (m.type === 'offer' || m.type === 'weapon') drawDetailModal(m, l);
   else if (m.type === 'items') drawItemsModal(l);
   else if (m.type === 'stats') drawStatsModal(l);
