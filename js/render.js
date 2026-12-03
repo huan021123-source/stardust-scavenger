@@ -393,8 +393,8 @@ function drawEnemy(e) {
   ctx.fillStyle = 'rgba(0,0,0,0.28)';
   ctx.beginPath(); ell(ctx, 0, r * 0.75, r * 0.95, r * 0.38); ctx.fill();
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  const esp = sprite(e.type);
-  if (esp) drawFrame(ctx, esp, frameIndex(true, e.t, e.t * (e.type === 'brute' ? 8 : 13)), 0, 0, r * 0.021 * esp.s.o / 3, Math.cos(e.face) < 0, fl ? 0.7 : 0);
+  const esp = sprite(e.type === 'queen' && e.phase === 3 ? 'queen3' : e.type);
+  if (esp) drawEnemySprite(e, r, esp, fl);
   else switch (e.type) {
     case 'bomber': drawBomber(e, r, col, dark); break;
     case 'sniper': drawSniper(e, r, col, dark); break;
@@ -424,6 +424,41 @@ function drawEnemy(e) {
     ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(e.x - w / 2, e.y - e.r - 12, w, 4);
     ctx.fillStyle = '#ff5c7a'; ctx.fillRect(e.x - w / 2, e.y - e.r - 12, w * clamp(e.hp / e.maxHp, 0, 1), 4);
   }
+}
+
+/* Blender 精灵版敌人：精灵本体 + 代码绘制的战斗预警（自爆范围、狙击激光、冲锋路线） */
+const WALK_RATE = { brute: 8, elite: 7, warden: 6, hive: 4, queen: 10, carrier: 8, charger: 10 };
+function drawEnemySprite(e, r, sp, fl) {
+  let dir = e.face, sc = 1, flash = fl ? 0.7 : 0;
+  if (e.type === 'bomber' && e.state === 'fuse') {
+    ctx.globalAlpha = 0.18 + 0.2 * Math.sin(e.t * 40);
+    ctx.fillStyle = '#ff5a3d'; circ(ctx, 0, 0, 95); ctx.fill();
+    ctx.globalAlpha = 0.8; ctx.strokeStyle = '#ff7a3d'; ctx.lineWidth = 2; circ(ctx, 0, 0, 95); ctx.stroke();
+    ctx.globalAlpha = 1;
+    sc = 1 + (0.7 - e.st) * 0.35;
+    if (Math.floor(e.t * 16) % 2) flash = Math.max(flash, 0.6);
+  } else if (e.type === 'sniper' && e.state === 'aim') {
+    dir = Math.atan2(e.cy, e.cx);
+    const lock = e.st <= 0.35;
+    ctx.save(); ctx.rotate(dir);
+    ctx.globalAlpha = lock ? 0.85 : 0.35;
+    ctx.strokeStyle = '#ff3d3d'; ctx.lineWidth = lock ? 2.5 : 1.2;
+    ctx.beginPath(); ctx.moveTo(r * 1.6, 0); ctx.lineTo(900, 0); ctx.stroke();
+    ctx.restore(); ctx.globalAlpha = 1;
+  } else if (e.type === 'charger' && (e.state === 'aim' || e.state === 'dash')) {
+    dir = Math.atan2(e.cy, e.cx);
+    if (e.state === 'aim') {
+      ctx.save(); ctx.rotate(dir);
+      ctx.globalAlpha = 0.35 + 0.35 * Math.sin(e.t * 30);
+      ctx.strokeStyle = '#ff5252'; ctx.lineWidth = r * 1.4; ctx.lineCap = 'butt';
+      ctx.beginPath(); ctx.moveTo(r, 0); ctx.lineTo(300, 0); ctx.stroke();
+      ctx.restore(); ctx.globalAlpha = 1; ctx.lineCap = 'round';
+      ctx.translate(rand(-2, 2), rand(-2, 2));
+    }
+  } else if (e.type === 'hive' && e.cd < 0.8) {
+    flash = Math.max(flash, 0.2 + 0.2 * Math.sin(e.t * 20));       // 快要孵出小虫时闪烁
+  }
+  drawFrame(ctx, sp, frameIndex(true, e.t, e.t * (WALK_RATE[e.type] || 13)), 0, 0, r * 0.021 * sp.s.o / 3 * sp.s.z * sc, Math.cos(dir) < 0, flash);
 }
 
 function drawBug(e, r, col, dark) {
