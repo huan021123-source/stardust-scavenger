@@ -827,6 +827,7 @@ function killEnemy(e) {
   e.dead = true;
   run.kills++; W.waveKills++;
   burst(e.x, e.y, e.d.color, (8 + e.r / 3) | 0, 200);
+  if (!G.fxLevel) puff(e.x, e.y, e.d.dark, e.r, e.r > 30 ? 5 : 2);
   if (W.rings.length < 80) W.rings.push({ x: e.x, y: e.y, r: e.r * 0.4, maxR: e.r * 1.7, life: 0.18, max: 0.18, color: '#fff1d6', width: 3 });
   Sfx.play('kill');
   let v = 0;
@@ -1089,7 +1090,7 @@ function updateBullets(dt) {
       b.trailT -= dt;
       if (b.trailT <= 0 && W.particles.length < (G.fxLevel ? 220 : 600)) {
         b.trailT = 0.025;
-        W.particles.push({ x: b.x, y: b.y, vx: rand(-25, 25), vy: rand(-25, 25), life: 0.4, max: 0.4, size: rand(3, 5), color: '#ffb74d', drag: 2 });
+        W.particles.push({ x: b.x - b.vx * 0.02, y: b.y - b.vy * 0.02, vx: rand(-20, 20), vy: rand(-20, 20), life: 0.5, max: 0.5, size: rand(4, 6), color: '#c9bfd6', drag: 2, kind: 'smoke' });
       }
     }
     b.x += b.vx * dt; b.y += b.vy * dt; b.dist += b.spd * dt;
@@ -1310,13 +1311,20 @@ function gainXP(v) {
 }
 
 /* ---------------- 特效 ---------------- */
-function burst(x, y, color, n, sp = 180) {
+/* 粒子 kind：默认 = 碎屑圆点；spark = 沿速度方向的发光火花；smoke = 变大变淡的烟；puff = 死亡时的一团尘雾 */
+function burst(x, y, color, n, sp = 180, kind) {
   for (let i = 0; i < n && W.particles.length < (G.fxLevel ? 220 : 600); i++) {
-    const a = rand(0, TAU), s = rand(sp * 0.3, sp), l = rand(0.25, 0.6);
-    W.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: l, max: l, size: rand(2, 4.5), color, drag: 4 });
+    const a = rand(0, TAU), s = rand(sp * 0.3, sp), l = kind === 'spark' ? rand(0.15, 0.32) : rand(0.25, 0.6);
+    W.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: l, max: l, size: rand(2, 4.5), color, drag: 4, kind });
   }
 }
-function sparks(x, y, color, n) { burst(x, y, color, n, 120); }
+function sparks(x, y, color, n) { burst(x, y, color, n, 220, 'spark'); }
+function puff(x, y, color, r, n = 3) {
+  for (let i = 0; i < n && W.particles.length < (G.fxLevel ? 220 : 600); i++) {
+    const a = rand(0, TAU), s = rand(10, 40), l = rand(0.35, 0.55);
+    W.particles.push({ x: x + Math.cos(a) * r * 0.3, y: y + Math.sin(a) * r * 0.3, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 15, life: l, max: l, size: r * rand(0.5, 0.8), color, drag: 3, kind: 'puff' });
+  }
+}
 function addText(x, y, s, color, size, life = 0.75) {
   if (W.texts.length > (G.fxLevel ? 50 : 120)) W.texts.shift();
   W.texts.push({ x, y, s, color, size, life, max: life });

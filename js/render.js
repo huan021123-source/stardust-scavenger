@@ -1196,8 +1196,16 @@ function drawWeapons() {
       ctx.rotate(w.aim);
       if (Math.cos(w.aim) < 0) ctx.scale(1, -1);
       const ws = weaponSprite(w.id);
-      if (ws) drawWeapon(ctx, ws, w.tier, -w.recoil * 5);
-      else drawGunShape(w.id, -w.recoil * 5, tc, def.color);
+      if (ws) {
+        drawWeapon(ctx, ws, w.tier, -w.recoil * 5);
+        if (w.recoil > 0.55 && !G.fxLevel && def.proj && !def.proj.hitscan) {   // 枪口火光
+          const mx = (ws.s.w - ws.s.ax) * ws.s.u - w.recoil * 5 + 2, k = (w.recoil - 0.55) / 0.45;
+          ctx.globalCompositeOperation = 'lighter';
+          glow(mx, 0, 10 + k * 8, def.color, k);
+          glow(mx, 0, 5 + k * 4, '#ffffff', k);
+          ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+        }
+      } else drawGunShape(w.id, -w.recoil * 5, tc, def.color);
     }
     ctx.restore();
   }
@@ -1288,92 +1296,226 @@ function drawGunShape(id, rc, tc, col) {
 }
 
 /* ---------------- 弹幕与特效 ---------------- */
+/* ---------------- 发光贴图缓存：每种颜色画一次径向渐变，之后都 drawImage（比 shadowBlur 快很多，小游戏也支持） ---------------- */
+const GLOW = new Map(), DOT = new Map();
+function rgba(hex, a) {
+  if (hex[0] !== '#') return hex;
+  const n = parseInt(hex.length === 4 ? hex.slice(1).replace(/./g, c => c + c) : hex.slice(1, 7), 16);
+  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+}
+function darken(hex, k) {
+  if (hex[0] !== '#') return hex;
+  const n = parseInt(hex.slice(1, 7), 16);
+  return `rgb(${((n >> 16) * k) | 0},${(((n >> 8) & 255) * k) | 0},${((n & 255) * k) | 0})`;
+}
+function glowTex(color) {
+  let c = GLOW.get(color);
+  if (!c) {
+    c = createOffscreenCanvas(64, 64);
+    const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, rgba(color, 1)); gr.addColorStop(0.25, rgba(color, 0.6)); gr.addColorStop(0.6, rgba(color, 0.15)); gr.addColorStop(1, rgba(color, 0));
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    GLOW.set(color, c);
+  }
+  return c;
+}
+function dotTex(color) {                       // 碎屑：带一点高光的小圆
+  let c = DOT.get(color);
+  if (!c) {
+    c = createOffscreenCanvas(16, 16);
+    const g = c.getContext('2d');
+    g.fillStyle = darken(color, 0.55); g.beginPath(); g.arc(8, 8, 8, 0, TAU); g.fill();
+    g.fillStyle = color; g.beginPath(); g.arc(7.4, 7.4, 6.4, 0, TAU); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.55)'; g.beginPath(); g.arc(5.6, 5.4, 2.2, 0, TAU); g.fill();
+    DOT.set(color, c);
+  }
+  return c;
+}
+/* 叠加发光：调用前后要自己切换 globalCompositeOperation = 'lighter' / 'source-over' */
+function glow(x, y, r, color, a = 1) {
+  ctx.globalAlpha = a; ctx.drawImage(glowTex(color), x - r, y - r, r * 2, r * 2);
+}
+const DEF_ID = new Map(Object.entries(WEAPONS).map(([k, v]) => [v, k]));
+
+/* ---------------- 子弹：每种武器一种弹头造型 ---------------- */
 function drawBullets() {
-  ctx.lineCap = 'round';
+  const fx = !G.fxLevel;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // 第一遍：叠加发光（统一切一次混合模式）
+  if (fx) {
+    ctx.globalCompositeOperation = 'lighter';
+    for (const b of W.bullets) {
+      const id = b.def ? DEF_ID.get(b.def) : 'turret';
+      if (b.kind === 'flame') {
+        const f = Math.min(1, b.dist / b.maxDist), R = b.r * (1 + f * 2.2);
+        glow(b.x, b.y, R * 2.2, '#ff6a1a', 0.55 * (1 - f));
+        glow(b.x, b.y, R * 1.1, '#ffd54f', 0.8 * (1 - f) * (1 - f));
+      } else if (b.kind === 'sing') glow(b.x, b.y, b.r * 3.2, '#b388ff', 0.55);
+      else if (b.kind === 'rocket') glow(b.x - b.vx * 0.022, b.y - b.vy * 0.022, 16, '#ff9a3d', 0.7 + Math.random() * 0.3);
+      else if (b.kind === 'disc') glow(b.x, b.y, b.r * 2.4, b.color, 0.35);
+      else glow(b.x, b.y, b.r * (id === 'arc' ? 4.5 : 3.4), b.color, id === 'nailgun' ? 0.3 : 0.55);
+    }
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  }
   for (const b of W.bullets) {
-    if (b.kind === 'disc') {
+    const id = b.def ? DEF_ID.get(b.def) : 'turret';
+    const ang = Math.atan2(b.vy, b.vx);
+    if (b.kind === 'disc') {                       // 旋转锯片：齿 + 深色边 + 轴心
       ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.rot);
-      ctx.strokeStyle = b.color; ctx.lineWidth = 3; circ(ctx, 0, 0, b.r); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(-b.r, 0); ctx.lineTo(b.r, 0); ctx.stroke();
+      const r = b.r;
+      ctx.fillStyle = '#eef7e0'; ctx.strokeStyle = darken(b.color, 0.35); ctx.lineWidth = 1.4; ctx.beginPath();
+      for (let i = 0; i < 20; i++) { const a = i / 20 * TAU, rr2 = i % 2 ? r * 0.95 : r * 1.32; ctx.lineTo(Math.cos(a) * rr2, Math.sin(a) * rr2); }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = b.color; circ(ctx, 0, 0, r * 0.88); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.arc(0, 0, r * 0.7, -2.4, -0.9); ctx.arc(0, 0, r * 0.4, -0.9, -2.4, true); ctx.fill();
+      ctx.fillStyle = '#2f3d22'; circ(ctx, 0, 0, r * 0.32); ctx.fill();
+      ctx.fillStyle = '#eaffc0'; circ(ctx, 0, 0, r * 0.12); ctx.fill();
       ctx.restore();
-    } else if (b.kind === 'flame') {          // 火焰：越飞越大、越淡
-      const f = Math.min(1, b.dist / b.maxDist);
-      ctx.globalAlpha = 0.55 * (1 - f) + 0.1;
-      ctx.fillStyle = f < 0.35 ? '#ffd54f' : '#ff7a2a'; circ(ctx, b.x, b.y, b.r * (0.8 + f * 1.6)); ctx.fill();
+    } else if (b.kind === 'flame') {               // 火焰：中心亮黄，外圈橙红，飞远了变成暗烟
+      const f = Math.min(1, b.dist / b.maxDist), R = b.r * (0.8 + f * 1.8);
+      if (f > 0.55) { ctx.globalAlpha = (f - 0.55) * 0.9 * (1 - f) * 4; ctx.fillStyle = '#4a3a44'; circ(ctx, b.x, b.y - f * 6, R * 1.1); ctx.fill(); }
+      const ph = b.x * 0.13 + b.y * 0.07 + W.time * 18;      // 每团火焰各自跳动
+      const ox = Math.cos(ph) * R * 0.18, oy = Math.sin(ph * 1.3) * R * 0.18;
+      ctx.globalAlpha = 0.75 * (1 - f) + 0.15;
+      ctx.fillStyle = f < 0.5 ? '#ff7a2a' : '#e8452a'; circ(ctx, b.x + ox, b.y + oy, R * 0.85); ctx.fill();
+      ctx.fillStyle = '#ffb347'; circ(ctx, b.x - ox * 0.6, b.y - oy * 0.6 - R * 0.1, R * 0.58); ctx.fill();
+      if (f < 0.65) { ctx.fillStyle = '#fff3b0'; circ(ctx, b.x - ox, b.y - oy - R * 0.15, R * 0.3 * (1 - f)); ctx.fill(); }
       ctx.globalAlpha = 1;
-    } else if (b.kind === 'sing') {
-      ctx.globalAlpha = 0.35; ctx.fillStyle = '#b388ff'; circ(ctx, b.x, b.y, b.r * 1.8); ctx.fill();
-      ctx.globalAlpha = 1; ctx.fillStyle = '#0a0414'; circ(ctx, b.x, b.y, b.r * 0.8); ctx.fill();
-      ctx.strokeStyle = '#e1bee7'; ctx.lineWidth = 2; circ(ctx, b.x, b.y, b.r); ctx.stroke();
-    } else if (b.kind === 'rocket') {
-      ctx.fillStyle = '#ff7043'; circ(ctx, b.x, b.y, b.r); ctx.fill();
-      ctx.fillStyle = '#fff3c4'; circ(ctx, b.x, b.y, b.r * 0.5); ctx.fill();
-    } else {
-      const k = 0.022;
-      if (!G.fxLevel) {   // 外层光晕
-        ctx.globalAlpha = 0.22; ctx.strokeStyle = b.color; ctx.lineWidth = b.r * 4;
-        ctx.beginPath(); ctx.moveTo(b.x - b.vx * k * 1.4, b.y - b.vy * k * 1.4); ctx.lineTo(b.x, b.y); ctx.stroke();
-        ctx.globalAlpha = 1;
+    } else if (b.kind === 'sing') {                // 奇点：黑核 + 旋转的吸积环
+      const t = W.time * 6;
+      ctx.lineWidth = 2.2;
+      for (let i = 0; i < 3; i++) {
+        ctx.strokeStyle = i === 1 ? '#ff79d6' : '#c7a4ff';
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.r * (1.05 + i * 0.28), t + i * 2.1, t + i * 2.1 + 2.2); ctx.stroke();
       }
-      ctx.strokeStyle = b.color; ctx.lineWidth = b.r * 1.5;
-      ctx.beginPath(); ctx.moveTo(b.x - b.vx * k, b.y - b.vy * k); ctx.lineTo(b.x, b.y); ctx.stroke();
-      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = b.r * 0.6;
-      ctx.beginPath(); ctx.moveTo(b.x - b.vx * k * 0.4, b.y - b.vy * k * 0.4); ctx.lineTo(b.x, b.y); ctx.stroke();
+      ctx.fillStyle = '#07030f'; circ(ctx, b.x, b.y, b.r * 0.85); ctx.fill();
+      ctx.strokeStyle = '#ead6ff'; ctx.lineWidth = 1.5; circ(ctx, b.x, b.y, b.r * 0.85); ctx.stroke();
+    } else if (b.kind === 'rocket') {              // 火箭弹：弹体 + 红色弹头 + 尾翼 + 闪烁的尾焰
+      ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(ang);
+      const fl = 6 + Math.random() * 5;
+      ctx.fillStyle = '#ffcf4a'; ctx.beginPath(); ctx.moveTo(-7, -2.6); ctx.lineTo(-7 - fl, 0); ctx.lineTo(-7, 2.6); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#2a2438';
+      ctx.beginPath(); ctx.moveTo(-7, -2); ctx.lineTo(-10, -6); ctx.lineTo(-4, -2); ctx.moveTo(-7, 2); ctx.lineTo(-10, 6); ctx.lineTo(-4, 2); ctx.fill();
+      ctx.fillStyle = '#6b7a4a'; rr(ctx, -8, -3.4, 12, 6.8, 3); ctx.fill();
+      ctx.strokeStyle = '#2a2438'; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.fillStyle = '#ff5a3d'; ctx.beginPath(); ctx.moveTo(4, -3.4); ctx.quadraticCurveTo(11, 0, 4, 3.4); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.fillRect(-6, -2.6, 9, 1.4);
+      ctx.restore();
+    } else if (id === 'nailgun') {                 // 钉子：钢钉 + 钉帽 + 淡淡的轨迹
+      ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(ang);
+      ctx.globalAlpha = 0.35; ctx.strokeStyle = b.color; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-22, 0); ctx.lineTo(-6, 0); ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#2a2438'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(6, 0); ctx.stroke();
+      ctx.strokeStyle = '#e3e8ee'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(6, 0); ctx.stroke();
+      ctx.fillStyle = '#e3e8ee'; ctx.beginPath(); ctx.moveTo(6, -1); ctx.lineTo(9, 0); ctx.lineTo(6, 1); ctx.fill();
+      ctx.fillStyle = '#9aa3b2'; rr(ctx, -8, -3.2, 2.6, 6.4, 1); ctx.fill();
+      ctx.restore();
+    } else if (id === 'frost') {                   // 冰晶：菱形冰刺 + 白色反光
+      ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(ang);
+      ctx.globalAlpha = 0.4; ctx.strokeStyle = '#bff7ff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-18, 0); ctx.lineTo(-5, 0); ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.fillStyle = '#d8fbff'; ctx.strokeStyle = '#1f6f86'; ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.moveTo(9, 0); ctx.lineTo(0, -4); ctx.lineTo(-7, 0); ctx.lineTo(0, 4); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#7fe8ff'; ctx.beginPath(); ctx.moveTo(9, 0); ctx.lineTo(0, 4); ctx.lineTo(-7, 0); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(4, -1); ctx.lineTo(0, -2.6); ctx.lineTo(-2, -1); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    } else if (id === 'arc') {                     // 电弧：白色球心 + 跳动的小电弧
+      ctx.strokeStyle = '#cfe3ff'; ctx.lineWidth = 1.3;
+      for (let i = 0; i < 3; i++) {
+        const a = Math.random() * TAU, l = b.r * rand(1.8, 2.8);
+        ctx.beginPath(); ctx.moveTo(b.x, b.y);
+        ctx.lineTo(b.x + Math.cos(a + 0.5) * l * 0.5, b.y + Math.sin(a + 0.5) * l * 0.5);
+        ctx.lineTo(b.x + Math.cos(a) * l, b.y + Math.sin(a) * l); ctx.stroke();
+      }
+      ctx.fillStyle = b.color; circ(ctx, b.x, b.y, b.r * 1.1); ctx.fill();
+      ctx.fillStyle = '#ffffff'; circ(ctx, b.x, b.y, b.r * 0.6); ctx.fill();
+    } else {                                       // 其余（霰弹 / 炮塔 / 基础弹）：炽热弹丸 + 渐细拖尾
+      const k = id === 'shotgun' ? 0.016 : 0.024, tx = b.x - b.vx * k, ty = b.y - b.vy * k;
+      ctx.strokeStyle = b.color; ctx.globalAlpha = 0.55; ctx.lineWidth = b.r * 1.2;
+      ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.lineWidth = b.r * 0.7; ctx.beginPath(); ctx.moveTo(b.x - b.vx * k * 0.5, b.y - b.vy * k * 0.5); ctx.lineTo(b.x, b.y); ctx.stroke();
+      ctx.fillStyle = b.color; circ(ctx, b.x, b.y, b.r * 0.95); ctx.fill();
+      ctx.fillStyle = '#ffffff'; circ(ctx, b.x, b.y, b.r * 0.5); ctx.fill();
     }
   }
 }
 
+/* 敌人子弹：酸液球 —— 外发光 + 深色描边 + 本体 + 高光，和 3D 敌人的卡通质感一致 */
 function drawEBullets() {
+  if (!G.fxLevel) {
+    ctx.globalCompositeOperation = 'lighter';
+    for (const b of W.ebullets) glow(b.x, b.y, b.r * 2.6, b.color, 0.5);
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  }
   for (const b of W.ebullets) {
-    ctx.globalAlpha = 0.35; ctx.fillStyle = b.color; circ(ctx, b.x, b.y, b.r * 1.7); ctx.fill();
-    ctx.globalAlpha = 1; circ(ctx, b.x, b.y, b.r); ctx.fill();
-    ctx.fillStyle = '#ffffff'; circ(ctx, b.x, b.y, b.r * 0.45); ctx.fill();
+    ctx.fillStyle = darken(b.color, 0.4); circ(ctx, b.x, b.y, b.r * 1.08); ctx.fill();
+    ctx.fillStyle = b.color; circ(ctx, b.x - b.r * 0.06, b.y - b.r * 0.06, b.r * 0.9); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)'; circ(ctx, b.x - b.r * 0.35, b.y - b.r * 0.35, b.r * 0.3); ctx.fill();
   }
 }
 
+/* 光束 / 电链：外层叠加辉光 + 本色 + 白芯，两端加光点 */
 function drawBeams() {
-  ctx.lineCap = 'round';
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   for (const b of W.beams) {
     const f = b.life / b.max;
-    ctx.globalAlpha = f;
-    ctx.strokeStyle = b.color; ctx.lineWidth = b.width * f + 1;
-    ctx.beginPath();
+    let pts;
     if (b.zig) {
-      const n = 6;
-      ctx.moveTo(b.x1, b.y1);
-      for (let i = 1; i < n; i++) {
-        const t = i / n;
-        ctx.lineTo(b.x1 + (b.x2 - b.x1) * t + rand(-9, 9), b.y1 + (b.y2 - b.y1) * t + rand(-9, 9));
-      }
-      ctx.lineTo(b.x2, b.y2);
-    } else {
-      ctx.moveTo(b.x1, b.y1); ctx.lineTo(b.x2, b.y2);
+      pts = [[b.x1, b.y1]];
+      for (let i = 1; i < 6; i++) { const t = i / 6; pts.push([b.x1 + (b.x2 - b.x1) * t + rand(-9, 9), b.y1 + (b.y2 - b.y1) * t + rand(-9, 9)]); }
+      pts.push([b.x2, b.y2]);
+    } else pts = [[b.x1, b.y1], [b.x2, b.y2]];
+    const path = () => { ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]); };
+    if (!G.fxLevel) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.35 * f; ctx.strokeStyle = b.color; ctx.lineWidth = b.width * 3.2 * f + 3; path(); ctx.stroke();
+      glow(b.x1, b.y1, b.width * 3 + 6, b.color, 0.8 * f);
+      glow(b.x2, b.y2, b.width * 4 + 8, b.color, 0.9 * f);
+      ctx.globalCompositeOperation = 'source-over';
     }
-    ctx.stroke();
-    if (!b.zig) {
-      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = b.width * f * 0.35 + 0.5;
-      ctx.beginPath(); ctx.moveTo(b.x1, b.y1); ctx.lineTo(b.x2, b.y2); ctx.stroke();
-    }
+    ctx.globalAlpha = f; ctx.strokeStyle = b.color; ctx.lineWidth = b.width * f + 1; path(); ctx.stroke();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = (b.zig ? 1 : b.width * f * 0.4) + 0.5; path(); ctx.stroke();
   }
   ctx.globalAlpha = 1;
 }
 
 function drawParticles() {
-  for (const q of W.particles) {
-    ctx.globalAlpha = Math.max(0, q.life / q.max);
-    ctx.fillStyle = q.color;
-    const s = q.size * (0.4 + 0.6 * q.life / q.max);
-    ctx.fillRect(q.x - s / 2, q.y - s / 2, s, s);
+  const fx = !G.fxLevel;
+  for (const q of W.particles) {             // 先画不发光的：碎屑 / 烟 / 尘雾
+    if (q.kind === 'spark') continue;
+    const f = Math.max(0, q.life / q.max);
+    if (q.kind === 'smoke' || q.kind === 'puff') {
+      ctx.globalAlpha = (q.kind === 'puff' ? 0.4 : 0.35) * f;
+      ctx.fillStyle = q.color; circ(ctx, q.x, q.y, q.size * (1.6 - f * 0.8)); ctx.fill();
+    } else {
+      ctx.globalAlpha = Math.min(1, f * 1.6);
+      const s = q.size * (0.5 + 0.6 * f) * 1.3;
+      if (fx) ctx.drawImage(dotTex(q.color), q.x - s / 2, q.y - s / 2, s, s);
+      else { ctx.fillStyle = q.color; ctx.fillRect(q.x - s / 2, q.y - s / 2, s, s); }
+    }
   }
+  ctx.globalCompositeOperation = fx ? 'lighter' : 'source-over';
+  ctx.lineCap = 'round';
+  for (const q of W.particles) {             // 火花：沿速度方向的亮线
+    if (q.kind !== 'spark') continue;
+    const f = Math.max(0, q.life / q.max);
+    ctx.globalAlpha = f; ctx.strokeStyle = q.color; ctx.lineWidth = q.size * 0.55;
+    ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - q.vx * 0.035, q.y - q.vy * 0.035); ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'source-over';
   ctx.globalAlpha = 1;
 }
 
+/* 冲击波：宽而淡的辉光圈 + 清晰的亮圈 */
 function drawRings() {
   for (const r of W.rings) {
-    const f = r.life / r.max;
-    ctx.globalAlpha = f;
-    ctx.strokeStyle = r.color; ctx.lineWidth = r.width * f + 1;
-    circ(ctx, r.x, r.y, r.maxR + (r.r - r.maxR) * f); ctx.stroke();
+    const f = r.life / r.max, R = r.maxR + (r.r - r.maxR) * f;
+    if (!G.fxLevel) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = f * 0.3; ctx.strokeStyle = r.color; ctx.lineWidth = r.width * 3 * f + 3;
+      circ(ctx, r.x, r.y, R); ctx.stroke();
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.globalAlpha = f; ctx.strokeStyle = r.color; ctx.lineWidth = r.width * f + 1;
+    circ(ctx, r.x, r.y, R); ctx.stroke();
   }
   ctx.globalAlpha = 1;
 }
