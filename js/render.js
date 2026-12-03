@@ -1840,6 +1840,7 @@ function drawHUD() {
     ctx.fillStyle = 'rgba(6,30,32,0.82)'; rr(ctx, px0, py0, pw, ph, ph / 2); ctx.fill();
     ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(86,240,210,0.5)'; ctx.stroke();
     dustIcon(px0 + 12, py0 + ph / 2, 9.5);
+    G.hudAnchor = { dust: { x: px0 + 12, y: py0 + ph / 2, w: pw } };
     textStroke(ds, px0 + 22, py0 + ph / 2 + 0.5, 16, '#c8fff3', 'left', 900, 3);
     for (let i = 0; i < p.shield; i++) {                            // 护盾：青色六边形
       const sx = px0 + pw + 12 + i * 15, sy = py0 + ph / 2;
@@ -1895,6 +1896,7 @@ function drawHUD() {
     }
   }
   const rightBottom = rcy + ringR + 31;
+  G.hudAnchor.ring = { x: rcx, y: rcy, r: ringR };
   G.hudBottom = Math.max(leftBottom, rightBottom);
 
   // ---------- 精英 / 首领血条 ----------

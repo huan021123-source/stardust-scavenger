@@ -342,14 +342,21 @@ function drawToast(dt) {
   if (!tt) return;
   tt.t -= dt;
   if (tt.t <= 0) { UI.toast = null; return; }
+  tt.age = (tt.age || 0) + dt;
   const g = G.ctx;
   const maxW = Math.min(320, G.VW - 48);
-  const lines = wrap(tt.msg, maxW, 13, 500);
-  const w = Math.max(...lines.map(s => measure(s, 13, 500))) + 28, h = lines.length * 18 + 18;
-  const x = G.VW / 2 - w / 2, y = G.VH - G.safeBottom - 96 - h;
-  g.globalAlpha = Math.min(1, tt.t * 4);
-  panel(x, y, w, h, { fill: 'rgba(20,14,36,0.96)', stroke: C.line2, r: 12 });
-  lines.forEach((s, i) => text(s, G.VW / 2, y + 18 + i * 18, 13, C.text, 'center', 500));
+  const lines = wrap(tt.msg, maxW, 13, 600);
+  const w = Math.max(...lines.map(s => measure(s, 13, 600))) + 32, h = lines.length * 18 + 20;
+  const k = 1 - Math.pow(1 - Math.min(1, tt.age / 0.25), 3);
+  const x = G.VW / 2 - w / 2, y = G.VH - G.safeBottom - 96 - h + (1 - k) * 16;
+  g.globalAlpha = Math.min(1, tt.t * 4, k);
+  g.fillStyle = 'rgba(0,0,0,0.5)'; rr(g, x, y + 3, w, h, 14); g.fill();
+  const bg = g.createLinearGradient(0, y, 0, y + h);
+  bg.addColorStop(0, 'rgba(46,34,84,0.97)'); bg.addColorStop(1, 'rgba(24,18,46,0.97)');
+  g.fillStyle = bg; rr(g, x, y, w, h, 14); g.fill();
+  g.lineWidth = 1.5; g.strokeStyle = 'rgba(160,140,230,0.55)'; g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.07)'; rr(g, x + 4, y + 3, w - 8, h * 0.4, 10); g.fill();
+  lines.forEach((s, i) => text(s, G.VW / 2, y + 19 + i * 18, 13, '#f1ecff', 'center', 600));
   g.globalAlpha = 1;
 }
 
@@ -948,28 +955,132 @@ function drawSettings() {
 
 /* ---------------- 新手引导：第一局第 1 波，屏幕下方依次提示 ---------------- */
 const TUT_STEPS = [
-  { text: '按住屏幕任意位置拖动来移动（电脑上用 WASD）', done: tu => tu.moved > 1.2 || tu.t > 7 },
-  { text: '武器会自动攻击射程内最近的敌人，你只管走位', done: tu => tu.t > 4.5 },
-  { text: '敌人掉落青色星屑：靠近自动吸取，既是金币也是经验', done: tu => tu.t > 5 },
-  { text: '撑到右上角的倒计时归零，这一波就过关了', done: () => false },
+  { title: '移动', col: '#56f0d2', text: '按住屏幕任意位置拖动来移动（电脑上用 WASD）', done: tu => tu.moved > 1.2 || tu.t > 7, dur: 0 },
+  { title: '自动攻击', col: '#ff8fa3', text: '武器会自动攻击射程内最近的敌人，你只管走位', done: tu => tu.t > 4.5, dur: 4.5 },
+  { title: '收集星屑', col: '#8affe0', text: '敌人掉落青色星屑，靠近自动吸取，既是金币也是经验', done: tu => tu.t > 5, dur: 5 },
+  { title: '撑过倒计时', col: '#ffd166', text: '撑到右上角的倒计时归零，这一波就过关了', done: () => false, dur: 0 },
 ];
+const easeOut = k => 1 - Math.pow(1 - clamp(k, 0, 1), 3);
+/* 指向目标的弹跳箭头：(tx, ty) 是箭头尖，ang 是箭头来的方向 */
+function tutArrow(tx, ty, ang, col, t) {
+  const g = G.ctx, bob = 6 + Math.sin(t * 7) * 5;
+  g.save(); g.translate(tx + Math.cos(ang) * bob, ty + Math.sin(ang) * bob); g.rotate(ang + Math.PI);
+  g.beginPath(); g.moveTo(0, 0); g.lineTo(-16, -13); g.lineTo(-16, -6); g.lineTo(-34, -6); g.lineTo(-34, 6); g.lineTo(-16, 6); g.lineTo(-16, 13); g.closePath();
+  g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = '#1a0f33'; g.stroke();
+  g.fillStyle = col; g.fill();
+  g.restore();
+}
+function tutPulse(x, y, r, col, t) {
+  const g = G.ctx, ph = (t * 1.2) % 1;
+  g.lineWidth = 3; g.strokeStyle = col;
+  g.globalAlpha = 0.9 * (1 - ph); g.beginPath(); g.arc(x, y, r + ph * 14, 0, Math.PI * 2); g.stroke();
+  g.globalAlpha = 0.8; g.setLineDash([6, 5]); g.lineDashOffset = -t * 20;
+  g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
+  g.globalAlpha = 1;
+}
+/* 卡片左侧的小动画 */
+function tutGlyph(step, cx, cy, col, t) {
+  const g = G.ctx;
+  if (step === 0) {                                               // 小摇杆来回推
+    g.lineWidth = 2.5; g.strokeStyle = col + 'aa'; g.beginPath(); g.arc(cx, cy, 15, 0, Math.PI * 2); g.stroke();
+    const a = t * 2.4, kx = cx + Math.cos(a) * 8, ky = cy + Math.sin(a) * 8;
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(kx, ky, 7, 0, Math.PI * 2); g.fill();
+  } else if (step === 1) {                                        // 旋转准星
+    g.save(); g.translate(cx, cy); g.rotate(t * 1.5);
+    g.lineWidth = 2.5; g.strokeStyle = col; g.beginPath(); g.arc(0, 0, 12, 0, Math.PI * 2); g.stroke();
+    for (let i = 0; i < 4; i++) { g.rotate(Math.PI / 2); g.beginPath(); g.moveTo(8, 0); g.lineTo(18, 0); g.stroke(); }
+    g.restore();
+    g.fillStyle = col; g.beginPath(); g.arc(cx, cy, 3, 0, Math.PI * 2); g.fill();
+  } else if (step === 2) {
+    drawGem(g, cx, cy + Math.sin(t * 3) * 3, 14, Math.sin(t * 2) * 0.25);
+  } else {                                                        // 倒计时圆环
+    const f = 1 - (t * 0.25) % 1;
+    g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,0.12)'; g.beginPath(); g.arc(cx, cy, 14, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = col; g.lineCap = 'round'; g.beginPath(); g.arc(cx, cy, 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f); g.stroke(); g.lineCap = 'butt';
+    text(String(Math.ceil(f * 9)), cx, cy + 1, 13, '#ffffff', 'center', 900);
+  }
+}
 function drawTutorial(dt) {
   const S = G.settings;
   if (S.tutorialDone || G.state !== 'playing' || UI.screen || !G.run || G.run.wave !== 1 || !G.W || G.W.ending) return;
   const tu = UI.tut || (UI.tut = { step: 0, t: 0, moved: 0 });
   tu.t += dt;
   if (G.W.player.moving) tu.moved += dt;
-  const st = TUT_STEPS[tu.step];
-  if (st.done(tu) && tu.step < TUT_STEPS.length - 1) { tu.step++; tu.t = 0; }
-  const l = L(), w = Math.min(l.LW, 360), x = l.cx - w / 2;
-  const lines = wrap(TUT_STEPS[tu.step].text, w - 32, 14, 600);
-  const h = lines.length * 20 + 26, y = G.VH - G.safeBottom - 150 - h;
-  const g = G.ctx;
-  g.globalAlpha = 0.92;
-  panel(x, y, w, h, { fill: 'rgba(20,14,36,0.95)', stroke: C.accent, lw: 1.5, r: 12 });
+  const st0 = TUT_STEPS[tu.step];
+  if (st0.done(tu) && tu.step < TUT_STEPS.length - 1) { tu.step++; tu.t = 0; }
+  const st = TUT_STEPS[tu.step], col = st.col, t = UI.t, g = G.ctx, VW = G.VW, VH = G.VH;
+  const enter = easeOut(tu.t / 0.35);
+
+  // ---------- 场景里的指引 ----------
+  g.globalAlpha = enter;
+  if (tu.step === 0 && !G.joy.active) {                           // 虚拟摇杆演示
+    const jx = VW / 2, jy = Math.max(VH * 0.56, VH - G.safeBottom - 340), a = Math.sin(t * 2.2) * 1.2;
+    g.fillStyle = 'rgba(12,8,26,0.45)'; g.beginPath(); g.arc(jx, jy, 46, 0, Math.PI * 2); g.fill();
+    g.lineWidth = 2.5; g.strokeStyle = 'rgba(160,140,230,0.7)'; g.stroke();
+    const kx = jx + Math.sin(a) * 28, ky = jy - Math.cos(a) * 10 + 10;
+    g.fillStyle = 'rgba(255,255,255,0.85)'; g.beginPath(); g.arc(kx, ky, 18, 0, Math.PI * 2); g.fill();
+    // 手指：圆头 + 手掌
+    g.fillStyle = '#fff1e0'; g.strokeStyle = '#1a0f33'; g.lineWidth = 2.5;
+    rr(g, kx - 7, ky + 2, 14, 30, 7); g.fill(); g.stroke();
+    rr(g, kx - 13, ky + 20, 26, 22, 9); g.fill(); g.stroke();
+    text('按住拖动', jx, jy + 66, 14, '#ffffff', 'center', 900);
+  } else if (tu.step === 1) {                                     // 角色周围的攻击范围
+    const p = G.W.player, Z = G.ZOOM;
+    tutPulse((p.x - G.cam.x) * Z + VW / 2, (p.y - G.cam.y) * Z + VH / 2, 70 * Z + 18, col, t);
+  } else if (tu.step === 2 && G.hudAnchor && G.hudAnchor.dust) {
+    const d = G.hudAnchor.dust;
+    tutPulse(d.x, d.y, 15, col, t);
+    tutArrow(d.x + 6, d.y + 20, Math.PI * 0.42, col, t);
+  } else if (tu.step === 3 && G.hudAnchor && G.hudAnchor.ring) {
+    const r = G.hudAnchor.ring;
+    tutPulse(r.x, r.y, r.r + 5, col, t);
+    tutArrow(r.x - r.r - 10, r.y, Math.PI, col, t);
+  }
   g.globalAlpha = 1;
-  lines.forEach((s, i) => text(s, l.cx, y + 23 + i * 20, 14, C.text, 'center', 600));
-  text(`新手引导 ${tu.step + 1}/${TUT_STEPS.length}`, x + w - 10, y - 9, 11, C.accent, 'right', 700);
+
+  // ---------- 底部引导卡片 ----------
+  const l = L(), w = Math.min(l.LW - 8, 360), x = l.cx - w / 2;
+  const tw = w - 92;
+  const lines = wrap(st.text, tw, 13, 600);
+  const h = Math.max(78, 46 + lines.length * 18 + 14);
+  const y = VH - G.safeBottom - 150 - h + (1 - enter) * 24;
+  g.globalAlpha = enter;
+  g.fillStyle = 'rgba(0,0,0,0.5)'; rr(g, x, y + 4, w, h, 16); g.fill();
+  const bg = g.createLinearGradient(0, y, 0, y + h);
+  bg.addColorStop(0, 'rgba(40,30,74,0.97)'); bg.addColorStop(1, 'rgba(22,16,42,0.97)');
+  g.fillStyle = bg; rr(g, x, y, w, h, 16); g.fill();
+  g.lineWidth = 2; g.strokeStyle = col + 'aa'; g.stroke();
+  // 图标块
+  const ix = x + 12, iy = y + 12, is = 52;
+  const ig = g.createLinearGradient(0, iy, 0, iy + is);
+  ig.addColorStop(0, col + '40'); ig.addColorStop(1, col + '14');
+  g.fillStyle = ig; rr(g, ix, iy, is, is, 12); g.fill();
+  g.lineWidth = 1.5; g.strokeStyle = col + '66'; g.stroke();
+  tutGlyph(tu.step, ix + is / 2, iy + is / 2, col, t);
+  // 标题行：第 N 步 · 标题
+  const tx = ix + is + 12;
+  text(`${tu.step + 1}/${TUT_STEPS.length}`, tx, y + 22, 11, col, 'left', 900);
+  text(st.title, tx + 28, y + 22, 16, '#ffffff', 'left', 900);
+  lines.forEach((s2, i) => text(s2, tx, y + 46 + i * 18, 13, '#d9d2f5', 'left', 600));
+  // 步骤点
+  for (let i = 0; i < TUT_STEPS.length; i++) {
+    const dx = x + w / 2 - (TUT_STEPS.length - 1) * 8 + i * 16, dy = y + h + 12;
+    g.fillStyle = i === tu.step ? col : i < tu.step ? col + '88' : 'rgba(255,255,255,0.22)';
+    if (i === tu.step) { rr(g, dx - 7, dy - 3, 14, 6, 3); g.fill(); } else { g.beginPath(); g.arc(dx, dy, 3, 0, Math.PI * 2); g.fill(); }
+  }
+  // 自动前进的步骤：卡片底部进度
+  if (st.dur) {
+    const f = clamp(tu.t / st.dur, 0, 1);
+    g.save(); rr(g, x, y, w, h, 16); g.clip();
+    g.fillStyle = col + 'cc'; g.fillRect(x, y + h - 3, w * f, 3);
+    g.restore();
+  }
+  // 跳过
+  const sw = 46, sx = x + w - sw - 8, sy = y + 8, pr = isPressed('tut-skip');
+  g.fillStyle = pr ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.08)'; rr(g, sx, sy, sw, 22, 11); g.fill();
+  text('跳过', sx + sw / 2, sy + 11.5, 11, '#b9b0dc', 'center', 800);
+  region('tut-skip', sx - 6, sy - 6, sw + 12, 34, () => { setSetting('tutorialDone', true); UI.tut = null; toast('已跳过新手引导，可以在设置里重新打开', 2200); });
+  g.globalAlpha = 1;
 }
 
 /* 玩法说明分组：[页签名, 主题色, [条目名, 图标]...]；条目文字取自 HELP */
