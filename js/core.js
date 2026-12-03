@@ -677,35 +677,35 @@ function updateEnemies(dt) {
         if (e.cd <= 0) { e.cd = 3.2; radial(e, 12, 190, Math.max(1, Math.ceil(e.dmg * 0.7)), rand(0, TAU), '#ffd740'); }
         break;
       }
-      case 'mantis': {   // 暗影螳螂：红线预警后连续冲锋 3 次
+      case 'mantis': {   // 暗影螳螂：红线预警后连续冲锋 2 次
         if (e.state === 'move') {
           vx = ux * spd; vy = uy * spd;
           e.cd -= dt;
-          if (e.cd <= 0 && d < 420) { e.state = 'aim'; e.st = 0.6; e.cx = ux; e.cy = uy; e.dashN = 3; }
+          if (e.cd <= 0 && d < 420) { e.state = 'aim'; e.st = 0.6; e.cx = ux; e.cy = uy; e.dashN = 2; }
         } else if (e.state === 'aim') {
           e.st -= dt;
           if (e.st > 0.25) { e.cx = ux; e.cy = uy; }               // 最后 0.25 秒锁定方向
           if (e.st <= 0) { e.state = 'dash'; e.st = 0.28; Sfx.play('melee', 0.05); }
         } else {
-          vx = e.cx * 760 * slowF; vy = e.cy * 760 * slowF;
+          vx = e.cx * 640 * slowF; vy = e.cy * 640 * slowF;
           e.st -= dt;
           if (e.st <= 0) {
-            if (--e.dashN > 0) { e.state = 'aim'; e.st = 0.4; e.cx = ux; e.cy = uy; }
-            else { e.state = 'move'; e.cd = rand(3, 4); }
+            if (--e.dashN > 0) { e.state = 'aim'; e.st = 0.55; e.cx = ux; e.cy = uy; }
+            else { e.state = 'move'; e.cd = rand(3.5, 4.5); }
           }
         }
         break;
       }
-      case 'mortar': {   // 炮击甲虫：保持距离，向玩家周围砸下 3 发炮弹（红圈预警）
+      case 'mortar': {   // 炮击甲虫：保持距离，向玩家周围砸下 2 发炮弹（红圈预警）
         if (d > 430) { vx = ux * spd; vy = uy * spd; }
         else if (d < 300) { vx = -ux * spd; vy = -uy * spd; }
         else { vx = -uy * spd * 0.6 * e.dirSign; vy = ux * spd * 0.6 * e.dirSign; }
         e.cd -= dt;
         if (e.cd <= 0 && !p.dead) {
-          e.cd = rand(2.8, 3.4);
-          for (let k = 0; k < 3; k++) {
+          e.cd = rand(3.3, 3.9);
+          for (let k = 0; k < 2; k++) {
             const ox = k ? rand(-130, 130) : 0, oy = k ? rand(-130, 130) : 0;
-            W.hazards.push({ x: clamp(p.x + ox, 30, ARENA.w - 30), y: clamp(p.y + oy, 30, ARENA.h - 30), r: 72, t: 1.2 + k * 0.15, max: 1.2 + k * 0.15, dmg: e.dmg });
+            W.hazards.push({ x: clamp(p.x + ox, 30, ARENA.w - 30), y: clamp(p.y + oy, 30, ARENA.h - 30), r: 72, t: 1.2 + k * 0.15, max: 1.2 + k * 0.15, dmg: Math.max(1, Math.ceil(e.dmg * 0.8)) });
           }
           W.rings.push({ x: e.x, y: e.y, r: e.r * 0.5, maxR: e.r + 22, life: 0.25, max: 0.25, color: '#ffb74d', width: 4 });
           Sfx.play('rocket', 0.05);
@@ -740,7 +740,7 @@ function updateEnemies(dt) {
         if (e.cd > 0) {
           e.spiralT -= dt;
           if (e.spiralT <= 0) {
-            e.spiralT = 0.17; e.spa += 0.33 * e.dirSign;
+            e.spiralT = 0.2; e.spa += 0.36 * e.dirSign;
             const bd = Math.max(1, Math.ceil(e.dmg * 0.6));
             for (let k = 0; k < 3; k++) { const b = fireEnemyBullet(e.x, e.y, e.spa + k * TAU / 3, 150, bd, 7, '#7fe9ff'); if (b) b.life = 4.5; }
           }

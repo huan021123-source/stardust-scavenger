@@ -349,7 +349,7 @@ export const ENEMIES = {
   sniper:   { name: '狙击虫',   hp: 10,   hpPer: 2.8, dmg: 3, dmgPer: 0.8,  spd: 70,  r: 15, drop: 2,  color: '#5f7fa8', dark: '#1d2b40', ai: 'sniper' },
   burrower: { name: '钻地虫',   hp: 14,   hpPer: 3.6, dmg: 3, dmgPer: 0.7,  spd: 150, r: 16, drop: 2,  color: '#8a6a4a', dark: '#33220f', ai: 'burrow', knockRes: 0.5 },
   elite:    { name: '重甲虫卫', hp: 260,  hpPer: 70,  dmg: 3, dmgPer: 0.7,  spd: 70,  r: 40, drop: 25, color: '#c9a646', dark: '#4f3d0c', ai: 'elite', knockRes: 1, bar: true, noDropScale: true },
-  mantis:   { name: '暗影螳螂', hp: 200,  hpPer: 55,  dmg: 3, dmgPer: 0.7,  spd: 85,  r: 34, drop: 25, color: '#7fc45a', dark: '#25401a', ai: 'mantis', knockRes: 1, bar: true, noDropScale: true },
+  mantis:   { name: '暗影螳螂', hp: 200,  hpPer: 55,  dmg: 3, dmgPer: 0.7,  spd: 75,  r: 34, drop: 25, color: '#7fc45a', dark: '#25401a', ai: 'mantis', knockRes: 1, bar: true, noDropScale: true },
   mortar:   { name: '炮击甲虫', hp: 220,  hpPer: 60,  dmg: 3, dmgPer: 0.7,  spd: 60,  r: 36, drop: 25, color: '#7a8aa0', dark: '#1e2633', ai: 'mortar', knockRes: 1, bar: true, noDropScale: true },
   brood:    { name: '育母虫',   hp: 300,  hpPer: 80,  dmg: 3, dmgPer: 0.7,  spd: 45,  r: 42, drop: 25, color: '#c0708a', dark: '#40162a', ai: 'brood', knockRes: 1, bar: true, noDropScale: true },
   jelly:    { name: '星核水母', hp: 230,  hpPer: 62,  dmg: 3, dmgPer: 0.7,  spd: 70,  r: 36, drop: 25, color: '#5ec8e6', dark: '#173d4a', ai: 'jelly', knockRes: 1, bar: true, noDropScale: true },

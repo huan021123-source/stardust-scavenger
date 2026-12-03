@@ -26,6 +26,10 @@ function bot() {
     const dx = p.x - b.x, dy = p.y - b.y, dd = dx * dx + dy * dy + 1;
     if (dd < 150 * 150) { const k = skill * 3000 / dd, l = Math.sqrt(dd); vx += dx / l * k; vy += dy / l * k; }
   }
+  for (const h of W.hazards || []) {                         // 红圈预警：走出圈外
+    const dx = p.x - h.x, dy = p.y - h.y, l = Math.hypot(dx, dy) || 1;
+    if (l < h.r + 30) { const k = skill * 3 * (h.r + 30 - l) / h.r; vx += dx / l * k; vy += dy / l * k; }
+  }
   vx += (ARENA.w / 2 - p.x) * 0.0025; vy += (ARENA.h / 2 - p.y) * 0.0025;
   if (skill < 1) { W.simWa = (W.simWa || 0) + (Math.random() - 0.5) * 0.3; vx += Math.cos(W.simWa) * (1 - skill); vy += Math.sin(W.simWa) * (1 - skill); }
   let best = null, bd = 200 * 200;
