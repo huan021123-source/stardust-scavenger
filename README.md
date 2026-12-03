@@ -15,7 +15,9 @@
 | `index.html` | 浏览器版入口（调试用，不会打包进小游戏） |
 | `js/data.js` | **数值表**：角色、武器、道具、敌人、刷怪表、成长曲线 |
 | `js/core.js` | 战斗逻辑：刷怪、敌人 AI、Boss、伤害、掉落、商店经济 |
-| `js/render.js` | 战场绘制、角色 / 敌人外观、HUD |
+| `js/render.js` | 战场绘制、武器外观、预警特效、HUD；角色 / 敌人优先用精灵，缺精灵时退回代码绘制 |
+| `js/sprites.js` | 角色 / 敌人精灵的加载与逐帧绘制 |
+| `js/sprite-data.js` + `assets/sprites/` | **Blender 预渲染精灵**：图集（角色 / 普通敌人 / Boss 三张）和帧坐标，由 Blender 工程自动生成，不要手改 |
 | `js/ui.js` | 全部界面：标题、选角、升级、商店、暂停、结算、弹窗 |
 | `js/ui-kit.js` | 画布界面基础件：按钮、文字折行、点击区域 |
 | `js/icons.js` | **原创矢量图标**：武器 15 + 道具 52 + 属性 16 + 界面 6，全部用代码绘制 |
@@ -36,6 +38,7 @@ python -m http.server 5179
 - http://localhost:5179/ —— 游戏本体（按 F12 切到手机模式就是竖屏效果）
 - http://localhost:5179/tools/wx-mock.html —— 假装成微信环境运行，检查刘海和右上角胶囊按钮有没有挡住界面
 - http://localhost:5179/?sim —— 加载数值模拟器，在控制台运行 `simMany('rivet', 'normal', 10, 0.6, true)` 统计通关率（第 4 个参数是走位水平，0 = 站桩；第 5 个参数 true = 像会玩的人那样挑东西买）
+- http://localhost:5179/?art=old —— 切回旧的代码画风，和新模型对比
 - http://localhost:5179/tools/icons.html?size=130 —— 查看全部图标（大图 + 商店里的实际尺寸）
 
 ## 上微信小游戏
@@ -63,7 +66,8 @@ python -m http.server 5179
 
 - **新武器**：在 `WEAPONS` 里加一项（近战 `type: 'melee'`，远程写 `proj`）；战场上的外观在 `render.js` 的 `drawMeleeShape` / `drawGunShape` 里加一个 `case`，图标在 `icons.js` 里加 `'w:新id'`。
 - **新道具**：在 `ITEMS` 里加一项。只改属性写 `mods`；特殊效果写 `special`，再到 `core.js` 里用 `run.special.xxx` 实现；图标在 `icons.js` 里加 `'i:新id'`（忘了加会显示一个问号，图标预览页里也会标出"缺"）。
-- **新角色**：在 `CHARACTERS` 里加一项，配件外观在 `render.js` 的 `drawRobot` 里画。
+- **新角色**：在 `CHARACTERS` 里加一项，配件外观在 `render.js` 的 `drawRobot` 里画（旧画风 / 精灵缺失时用）。
+- **角色 / 敌人模型**：在 Blender 工程 `D:\Blender\Project\星屑拾荒者\scripts\` 里改：`build.py` 建模并渲染（`blender -b -P build.py -- <渲染目录> c_新角色id`，敌人用 `e_` 前缀），`pack.py` 打包图集并生成 `js/sprite-data.js`（`python pack.py <渲染目录> <游戏目录>`），`sheet.py` 出对比图。
 - **解锁条件**：`ui.js` 的 `UNLOCKS` 列表。角色写角色 id，装备写 `'w:武器id'` / `'i:道具id'`；未解锁的装备不会进商店。
 - **难度曲线**：`data.js` 末尾的 `spawnRate`、`enemyHpMul`、`enemyDmgMul`、`priceMul`、`dropRate`。
 

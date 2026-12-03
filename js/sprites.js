@@ -1,8 +1,8 @@
 /* =========================================================
  *  星屑拾荒者 · Blender 预渲染精灵
  *  图集与帧坐标由 Blender 工程的 scripts/pack.py 生成（js/sprite-data.js）。
- *  目前只有第一批模型；没有精灵的角色/敌人继续用代码绘制。
- *  浏览器加 ?art=3d 启用（全部模型完成前，小游戏端保持旧画风）。
+ *  默认启用（浏览器和小游戏都是）；图集还没加载完、或某个 id 没有精灵时，继续用代码绘制。
+ *  浏览器网址加 ?art=old 可以切回旧的代码画风做对比。
  * ========================================================= */
 import { SPRITES } from './sprite-data.js';
 import { isMini, loadImage } from './platform.js';
@@ -11,7 +11,8 @@ export const ART = { on: false };
 const atlas = {};
 let ready = 0;
 
-if (!isMini && typeof location !== 'undefined' && /[?&]art=3d/.test(location.search)) {
+const oldArt = !isMini && typeof location !== 'undefined' && /[?&]art=old/.test(location.search);
+if (!oldArt) {
   ART.on = true;
   for (const name of new Set(Object.values(SPRITES).map(s => s.atlas))) {
     atlas[name] = loadImage(`assets/sprites/${name}.png`, () => { ready++; });

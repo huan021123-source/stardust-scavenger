@@ -33,6 +33,11 @@
   canvas.addEventListener('pointerup', e => fire('end', e));
   canvas.addEventListener('pointercancel', e => fire('cancel', e));
   window.wx = {
+    createImage() {   // 小游戏里的路径相对工程根目录，这个页面在 tools/ 下，所以补一层 ../
+      const im = new Image(), d = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+      Object.defineProperty(im, 'src', { get() { return d.get.call(im); }, set(v) { d.set.call(im, /^(https?:|data:|\/)/.test(v) ? v : '../' + v); } });
+      return im;
+    },
     createCanvas() { if (first) { first = false; return canvas; } return document.createElement('canvas'); },
     getWindowInfo: () => ({ windowWidth: innerWidth, windowHeight: innerHeight, pixelRatio: devicePixelRatio || 2,
       safeArea: { top: SAFE_TOP, bottom: innerHeight - SAFE_BOTTOM, left: 0, right: innerWidth } }),
