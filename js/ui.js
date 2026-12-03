@@ -381,6 +381,7 @@ function restartRun() {
 function showLevelUp() {
   G.state = 'levelup';
   UI.screen = 'levelup'; UI.modal = null;
+  UI.lvT0 = UI.t;
   UI.lvChoices = shuffle(Object.keys(LEVELUP_POOL)).slice(0, 4).map(k => { const t = core.rollRarity(); return { k, t, v: LEVELUP_POOL[k][t] }; });
   autosave();
 }
@@ -801,24 +802,93 @@ function drawHelp() {
 }
 
 function drawLevelUp() {
-  overlay(0.8);
-  const l = L(), run = G.run;
-  let y = Math.max(l.top + 24, G.VH * 0.2);
-  text(`升级！ Lv.${run.level - run.pendingLevels + 1}`, l.cx, y, 26, C.text, 'center', 900);
-  text(run.pendingLevels > 1 ? `还有 ${run.pendingLevels} 次升级待选择` : '选择一项属性强化', l.cx, y + 30, 13, C.muted, 'center', 400);
-  y += 56;
-  const cols = l.wide ? 4 : 2, gap = 10, total = Math.min(l.LW, 760);
-  const cw = (total - gap * (cols - 1)) / cols, chh = 150, gx = l.cx - total / 2;
+  overlay(0.82);
+  const l = L(), run = G.run, g = G.ctx, t = UI.t;
+  const lt = t - (UI.lvT0 || t);                                 // 打开后经过的时间：卡片依次弹出
+  const rows = l.wide ? 1 : 2, contentH = 110 + rows * 178 + (rows - 1) * 12;
+  let y = Math.max(l.top + 40, (l.top + l.bottom) / 2 - contentH / 2 + 30);
+  rays(l.cx, y + 4, 170, '255,209,102', t, 14, 0.14);
+  bigTitle('升级！', l.cx, y, 42, ['#fff6d8', '#ffd166', '#ff9b3d']);
+  y += 40;
+  {                                                               // 等级徽章
+    const lv = `Lv.${run.level - run.pendingLevels + 1}`, w = measure(lv, 14, 900) + 26;
+    g.fillStyle = '#3a2a10'; rr(g, l.cx - w / 2, y - 11 + 3, w, 24, 12); g.fill();
+    const bg = g.createLinearGradient(0, y - 11, 0, y + 13);
+    bg.addColorStop(0, '#ffe08f'); bg.addColorStop(1, '#f0a53a');
+    g.fillStyle = bg; rr(g, l.cx - w / 2, y - 11, w, 24, 12); g.fill();
+    text(lv, l.cx, y + 1, 14, '#3a2200', 'center', 900);
+  }
+  y += 26;
+  text(run.pendingLevels > 1 ? `还有 ${run.pendingLevels} 次升级待选择` : '选择一项属性强化', l.cx, y, 13, C.muted, 'center', 400);
+  y += 22;
+  const cols = l.wide ? 4 : 2, gap = 12, total = Math.min(l.LW, 760);
+  const cw = (total - gap * (cols - 1)) / cols, chh = 178, gx = l.cx - total / 2;
   UI.lvChoices.forEach((c, i) => {
     const d = STAT_BY_KEY[c.k], tc = TIER_COLORS[c.t];
-    const x = gx + (i % cols) * (cw + gap), yy = y + Math.floor(i / cols) * (chh + gap) + (isPressed('lv' + i) ? 2 : 0);
+    const x = gx + (i % cols) * (cw + gap), yy0 = y + Math.floor(i / cols) * (chh + gap);
+    const k = clamp((lt - i * 0.07) / 0.28, 0, 1), e = k < 1 ? 1 + 0.12 * Math.sin(k * Math.PI) - 0.15 * (1 - k) : 1;
+    const pr = isPressed('lv' + i);
+    g.save();
+    g.globalAlpha = k;
+    g.translate(x + cw / 2, yy0 + chh / 2 + (pr ? 3 : 0)); g.scale(e * (pr ? 0.97 : 1), e * (pr ? 0.97 : 1)); g.translate(-(x + cw / 2), -(yy0 + chh / 2));
+    const yy = yy0;
     card(x, yy, cw, chh, tc);
-    icon('s:' + c.k, x + cw / 2, yy + 36, 42);
-    text(`+${c.v}${d.pct ? '%' : ''}`, x + cw / 2, yy + 76, 26, tc, 'center', 900);
-    text(d.label, x + cw / 2, yy + 106, 15, C.text, 'center', 800);
-    text(TIER_NAMES[c.t], x + cw / 2, yy + 128, 11, C.muted, 'center', 400);
-    region('lv' + i, x, yy, cw, chh, () => pickLevel(i));
+    if (c.t >= 2) sheen(x, yy, cw, chh, t + i * 0.4);
+    const icx = x + cw / 2, icy = yy + 42;                      // 图标：品阶色光圈
+    const gl = g.createRadialGradient(icx, icy, 0, icx, icy, 34);
+    gl.addColorStop(0, tc + '55'); gl.addColorStop(1, tc + '00');
+    g.fillStyle = gl; g.fillRect(icx - 34, icy - 34, 68, 68);
+    g.fillStyle = 'rgba(8,5,18,0.6)'; g.beginPath(); g.arc(icx, icy, 25, 0, Math.PI * 2); g.fill();
+    g.lineWidth = 2; g.strokeStyle = tc + 'aa'; g.stroke();
+    icon('s:' + c.k, icx, icy, 34);
+    const val = `+${c.v}${d.pct ? '%' : ''}`;
+    g.font = font(28, 900); g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = '#120a24'; g.strokeText(val, icx, yy + 90);
+    g.fillStyle = tc; g.fillText(val, icx, yy + 90);
+    text(d.label, icx, yy + 118, 15, '#ffffff', 'center', 800);
+    if (run.stats && run.stats[c.k] != null) {
+      const cur = Math.round(run.stats[c.k] * 10) / 10, pct = d.pct ? '%' : '';
+      text(`${cur}${pct} → ${Math.round((cur + c.v) * 10) / 10}${pct}`, icx, yy + 139, 11.5, C.muted, 'center', 400);
+    }
+    const tn = TIER_NAMES[c.t], tw = measure(tn, 10.5, 800) + 14;
+    g.fillStyle = tc + '33'; rr(g, icx - tw / 2, yy + chh - 24, tw, 16, 6); g.fill();
+    text(tn, icx, yy + chh - 16, 10.5, tc, 'center', 800);
+    g.restore();
+    region('lv' + i, x, yy0, cw, chh, () => pickLevel(i));
   });
+}
+
+/* 旋转光芒（标题 / 角色背后） */
+function rays(cx, cy, r, rgb, t, n = 12, a = 0.16) {
+  const g = G.ctx;
+  g.save(); g.translate(cx, cy); g.rotate(t * 0.25);
+  const gr = g.createRadialGradient(0, 0, 0, 0, 0, r);
+  gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(1, `rgba(${rgb},0)`);
+  g.fillStyle = gr;
+  for (let i = 0; i < n; i++) {
+    const a0 = i / n * Math.PI * 2;
+    g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, r, a0, a0 + Math.PI / n); g.closePath(); g.fill();
+  }
+  g.restore();
+}
+/* 大标题：深色描边 + 投影 + 竖向渐变 */
+function bigTitle(s, cx, y, size, stops) {
+  const g = G.ctx;
+  g.font = font(size, 900); g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineJoin = 'round'; g.lineWidth = Math.max(5, size * 0.16); g.strokeStyle = '#1a0f33';
+  g.strokeText(s, cx, y + 3); g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillText(s, cx, y + 5); g.strokeText(s, cx, y);
+  const tg = g.createLinearGradient(0, y - size / 2, 0, y + size / 2);
+  stops.forEach((c, i) => tg.addColorStop(i / (stops.length - 1), c));
+  g.fillStyle = tg; g.fillText(s, cx, y);
+}
+/* 卡片扫光（史诗 / 传说） */
+function sheen(x, y, w, h, t) {
+  const g = G.ctx, p = ((t * 0.5) % 1.6) - 0.3, sx = x + p * (w + h);
+  g.save(); rr(g, x, y, w, h, 12); g.clip();
+  const gr = g.createLinearGradient(sx - 30, y, sx + 30, y + 30);
+  gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.13)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(x, y, w, h);
+  g.restore();
 }
 
 function offerNote(o) {
@@ -1008,41 +1078,115 @@ function drawPause() {
 }
 
 function drawEnd() {
-  overlay(0.84);
-  const l = L(), run = G.run, win = UI.endWin;
-  let y = l.top + 14;
+  overlay(0.86);
+  const l = L(), run = G.run, win = UI.endWin, g = G.ctx, t = UI.t;
   const endless = run.endless && !win;
-  text(win ? '任务完成！' : endless ? '无尽之旅结束' : '拾荒机损毁', l.cx, y + 16, 30, win ? C.gold : endless ? '#ffb3f3' : '#ff8fa3', 'center', 900);
-  y += 44;
+  const theme = win ? { rgb: '255,209,102', stops: ['#fff6d8', '#ffd166', '#ff9b3d'] }
+    : endless ? { rgb: '255,140,240', stops: ['#ffe8fb', '#ffb3f3', '#c77dff'] }
+      : { rgb: '255,90,110', stops: ['#ffe0e5', '#ff8fa3', '#e0435f'] };
+  let y = l.top + 22;
+  bigTitle(win ? '任务完成！' : endless ? '无尽之旅结束' : '拾荒机损毁', l.cx, y, 32, theme.stops);
+  y += 30;
   const sub = win ? '你击败了星屑虫后！还能带着这套构筑继续挑战无尽模式。'
     : endless ? `在无尽模式坚持到了第 ${run.wave} 波。` : `倒在了第 ${run.wave} 波。调整构筑，再来一次！`;
-  wrap(sub, l.LW, 13, 400).forEach(s => { text(s, l.cx, y, 13, C.muted, 'center', 400); y += 19; });
-  y += 8;
+  wrap(sub, l.LW, 13, 400).forEach(s2 => { text(s2, l.cx, y, 13, C.muted, 'center', 400); y += 19; });
+
+  // 角色展示：通关有光芒和星屑雨；失败时角色歪倒、冒烟
+  const by = l.bottom - 46;
+  const nIt = ownedItems().length, icols = Math.max(1, Math.floor((l.LW - 8 + 6) / 40));
+  const buildH = 24 + 18 + 40 + 12 + 18 + Math.max(1, Math.min(3, Math.ceil(nIt / icols))) * 40 + 6;
+  const cellsH = Math.ceil(6 / (l.wide ? 3 : 2)) * 56 + 4;
+  const hero = Math.min(140, Math.max(0, by - (win ? 58 : 0) - y - 10 - 44 - cellsH - buildH - 14));
+  if (hero >= 70) {
+    const k = hero / 66, fy = y + hero - 12;
+    rays(l.cx, fy - 22 * k, 120 * k * 0.7, theme.rgb, t, 12, win ? 0.2 : 0.1);
+    const pg = g.createRadialGradient(l.cx, fy, 0, l.cx, fy, 40 * k);
+    pg.addColorStop(0, `rgba(${theme.rgb},0.3)`); pg.addColorStop(1, `rgba(${theme.rgb},0)`);
+    g.fillStyle = pg; g.beginPath(); g.ellipse(l.cx, fy, 40 * k, 10 * k, 0, 0, Math.PI * 2); g.fill();
+    g.save(); g.translate(l.cx, fy - 17 * k);
+    if (win || endless) {
+      g.translate(0, -Math.abs(Math.sin(t * 4)) * 6);             // 开心地跳
+      g.scale(k, k); drawRobot(g, run.char, { face: 1, t, moving: true, walkT: t * 9 });
+    } else {
+      g.rotate(-0.35); g.scale(k, k); g.globalAlpha = 0.85;
+      drawRobot(g, run.char, { face: 1, t: 0 });
+    }
+    g.restore();
+    if (win || endless) {                                          // 星屑雨
+      for (let i = 0; i < 9; i++) {
+        const ph = (t * 0.35 + i * 0.37) % 1, gx = l.cx + Math.sin(i * 2.3) * 110 + Math.sin(t + i) * 6;
+        g.globalAlpha = Math.sin(ph * Math.PI);
+        drawGem(g, gx, y + ph * hero, 6, t * 2 + i);
+      }
+      g.globalAlpha = 1;
+    } else {                                                       // 黑烟 + 火花
+      for (let i = 0; i < 4; i++) {
+        const ph = (t * 0.5 + i / 4) % 1;
+        g.globalAlpha = 0.35 * (1 - ph); g.fillStyle = '#2a2236';
+        g.beginPath(); g.arc(l.cx + 8 + Math.sin(i * 3 + t) * 8, fy - 40 * k * 0.6 - ph * 50, 6 + ph * 14, 0, Math.PI * 2); g.fill();
+      }
+      g.globalAlpha = 1;
+      if (Math.sin(t * 7) > 0.6) { g.fillStyle = '#ffd166'; g.beginPath(); g.arc(l.cx - 14, fy - 30, 2.5, 0, Math.PI * 2); g.fill(); }
+    }
+    y += hero;
+  }
+  y += 10;
+
+  // 波次进度条
+  {
+    const bw = l.LW, bh = 14, segs = MAX_WAVE, reached = Math.min(run.wave, MAX_WAVE);
+    text('到达波次', l.x0, y + 6, 12, C.muted, 'left', 700);
+    text(run.endless ? `无尽 第 ${run.wave} 波` : `${run.wave} / ${MAX_WAVE}`, l.x0 + bw, y + 6, 14, '#ffffff', 'right', 900);
+    y += 18;
+    g.fillStyle = C.deep; rr(g, l.x0, y, bw, bh, 7); g.fill();
+    const sw = (bw - 4) / segs;
+    for (let i = 0; i < segs; i++) {
+      const on = i < reached, boss = isBossWave(i + 1);
+      g.fillStyle = on ? (boss ? '#ffd166' : `rgba(${theme.rgb},0.9)`) : 'rgba(255,255,255,0.06)';
+      rr(g, l.x0 + 2 + i * sw + 1, y + 2, sw - 2, bh - 4, 3); g.fill();
+    }
+    g.lineWidth = 1.5; g.strokeStyle = C.line2; rr(g, l.x0, y, bw, bh, 7); g.stroke();
+    y += bh + 12;
+  }
+
+  // 数据格子
   const mm = Math.floor(run.time / 60), ss = Math.floor(run.time % 60);
-  const rec = Records.load();
+  const rec = Records.load(), prev = UI.endPrev || {};
+  const best = run.endless ? (rec.endless && rec.endless[run.char.id]) || run.wave : (rec.best && rec.best[run.char.id]) || run.wave;
+  const pb = run.endless ? (prev.endless || 0) : (prev.best || 0), newRec = pb > 0 && run.wave > pb;   // 第一次玩不算破纪录
   const cells = [
-    ['角色', run.char.name], ['难度', run.diff.name],
-    ['到达波次', run.endless ? `无尽 ${run.wave}` : `${run.wave} / ${MAX_WAVE}`], ['等级', `Lv.${run.level}`],
-    ['击杀', String(run.kills)], ['累计星屑', String(run.totalDust)], ['用时', `${mm}:${String(ss).padStart(2, '0')}`],
-    run.endless ? ['无尽最佳', `第 ${(rec.endless && rec.endless[run.char.id]) || run.wave} 波`]
-      : ['该角色最佳', `第 ${(rec.best && rec.best[run.char.id]) || run.wave} 波`],
+    ['击杀', String(run.kills), '#ff8fa3'], ['累计星屑', String(run.totalDust), '#7ff5dc'],
+    ['用时', `${mm}:${String(ss).padStart(2, '0')}`, C.text], ['等级', `Lv.${run.level}`, '#ffd166'],
+    [`${run.char.name} · ${run.diff.name}`, run.char.title || '', C.soft],
+    [run.endless ? '无尽最佳' : '该角色最佳', `第 ${best} 波`, '#c9a7ff', newRec],
   ];
-  const cols = l.wide ? 4 : 2, gap = 8, cw = (l.LW - gap * (cols - 1)) / cols, ch = 50;
+  const cols = l.wide ? 3 : 2, gap = 8, cw = (l.LW - gap * (cols - 1)) / cols, ch = 48;
   cells.forEach((c, i) => {
     const x = l.x0 + (i % cols) * (cw + gap), yy = y + Math.floor(i / cols) * (ch + gap);
-    panel(x, yy, cw, ch, { fill: C.panel2, r: 10 });
-    text(c[0], x + cw / 2, yy + 15, 11, C.muted, 'center', 400);
-    text(c[1], x + cw / 2, yy + 34, 16, C.text, 'center', 800);
+    g.fillStyle = 'rgba(0,0,0,0.3)'; rr(g, x, yy + 3, cw, ch, 10); g.fill();
+    panel(x, yy, cw, ch, { fill: '#221a3c', stroke: C.line, r: 10 });
+    g.fillStyle = c[2]; rr(g, x, yy + 10, 3, ch - 20, 2); g.fill();
+    text(c[0], x + 14, yy + 15, 11, C.muted, 'left', 400);
+    segLine([[c[1], c[2]]], x + 14, yy + 33, 16, cw - 20, 900);
+    if (c[3]) {
+      const bw2 = measure('新纪录', 10, 900) + 10, bx = x + cw - bw2 - 6;
+      g.fillStyle = '#ffd166'; rr(g, bx, yy + 6, bw2, 15, 5); g.fill();
+      text('新纪录', bx + bw2 / 2, yy + 14, 10, '#3a2200', 'center', 900);
+    }
   });
-  y += Math.ceil(cells.length / cols) * (ch + gap) + 6;
-  const by = l.bottom - 46;
-  if (win) {   // 通关后可以带着这套构筑继续进入无尽模式
-    const cy = by - 58;
-    drawBuild(l, y, cy - y - 10);
-    button('e-endless', l.x0, cy, l.LW, 50, '继续挑战 · 无尽模式', { kind: 'primary', size: 17 }, () => { Sfx.play('click', 0); core.continueEndless(); });
-  } else drawBuild(l, y, by - y - 10);
+  y += Math.ceil(cells.length / cols) * (ch + gap) + 4;
+
+  // 本局构筑面板
+  const cy = win ? by - 58 : by;
+  const ph = Math.min(cy - y - 12, buildH);
+  if (ph > 60) {
+    panel(l.x0 - 6, y, l.LW + 12, ph, { fill: 'rgba(26,20,48,0.7)', stroke: C.line, r: 12 });
+    text('本局构筑', l.x0 + 4, y + 14, 12, '#ffffff', 'left', 800);
+    drawBuild({ ...l, x0: l.x0 + 4, LW: l.LW - 8 }, y + 24, ph - 30);
+  }
+  if (win) button('e-endless', l.x0, cy, l.LW, 50, '继续挑战 · 无尽模式', { kind: 'gold', size: 17 }, () => { Sfx.play('click', 0); core.continueEndless(); });
   const bw = (l.LW - 16) / 3;
-  button('e-again', l.x0, by, bw, 46, '再来一局', { kind: win ? 'normal' : 'primary', size: 15 }, restartRun);
+  button('e-again', l.x0, by, bw, 46, '再来一局', { kind: 'primary', size: 15 }, restartRun);
   button('e-change', l.x0 + bw + 8, by, bw, 46, '更换角色', { size: 15 }, openCharSelect);
   button('e-title', l.x0 + (bw + 8) * 2, by, bw, 46, '返回标题', { size: 15 }, toMenu);
 }
@@ -1262,6 +1406,7 @@ export function initUI() {
   G.hooks.pause = () => { UI.screen = 'pause'; UI.modal = null; };
   G.hooks.resume = () => { UI.screen = null; UI.modal = null; };
   G.hooks.gameOver = win => {
+    { const r0 = Records.load(), id = G.run.char.id; UI.endPrev = { best: (r0.best || {})[id] || 0, endless: (r0.endless || {})[id] || 0 }; }
     Records.save(win); SaveGame.clear();
     UI.endWin = win; UI.screen = 'end'; UI.modal = null;
     announceUnlocks(Records.progress());
