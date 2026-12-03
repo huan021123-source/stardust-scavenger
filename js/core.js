@@ -360,6 +360,7 @@ function hurtPlayer(dmg, src) {
   }
   const amount = Math.max(1, Math.round(dmg * armorMult(s.armor)));
   p.hp -= amount; p.iframe = 0.45; p.hurtT = 0.2;
+  W.hurtFlash = 0.35;
   W.shake = Math.max(W.shake, 7);
   addText(p.x, p.y - 30, '-' + amount, '#ff5252', 21, 0.85, 'hurt');
   Sfx.play('hurt');
@@ -508,6 +509,7 @@ function updateEnemies(dt) {
     if (e.dead) continue;
     e.t += dt;
     if (e.flash > 0) e.flash -= dt;
+    if (e.hitT > 0) e.hitT -= dt;
     if (e.spawnT > 0) e.spawnT -= dt;
     let slowF = 1;
     if (e.slow > 0) { e.slow -= dt; slowF = 1 - e.slowAmt; } else e.slowAmt = 0;
@@ -807,11 +809,20 @@ function updateEBullets(dt) {
 function damageEnemy(e, dmg, o = {}) {
   if (e.dead) return;
   e.hp -= dmg; e.flash = 0.1;
+  const ha = (o.kx || o.ky) ? Math.atan2(o.ky, o.kx) : rand(0, TAU);
   if (o.kx || o.ky) {
     const kr = 1 - (e.d.knockRes || 0);
     e.kx += o.kx * 25 * kr; e.ky += o.ky * 25 * kr;
   }
-  if (G.settings.dmgNums) addText(e.x + rand(-8, 8), e.y - e.r - 4, String(dmg), o.crit ? '#ffd54f' : o.burn ? '#ffab66' : '#ffffff', o.crit ? 22 : o.burn ? 12 : 15, o.crit ? 0.9 : 0.7, o.crit ? 'crit' : o.burn ? 'burn' : 'dmg');
+  if (!o.burn) {
+    e.hitT = 0.14; e.hitA = ha;                                   // 受击：挤压 + 后仰（render 里用）
+    const hits = W.hits || (W.hits = []);
+    if (hits.length < (G.fxLevel ? 12 : 40)) {                    // 命中火花：落在敌人朝向子弹的一侧
+      const l = o.crit ? 0.18 : 0.13;
+      hits.push({ x: e.x - Math.cos(ha) * e.r * 0.55, y: e.y - Math.sin(ha) * e.r * 0.55, a: ha, life: l, max: l, s: o.crit ? 1.7 : 1, c: o.crit ? '#ffd54f' : '#ffffff' });
+    }
+  }
+  if (G.settings.dmgNums) dmgText(e, dmg, o.crit ? 'crit' : o.burn ? 'burn' : 'dmg');
   if (o.lifesteal) tryLifesteal();
   if (!o.burn) Sfx.play('hit');
   if (e.hp <= 0) killEnemy(e);
@@ -827,6 +838,7 @@ function killEnemy(e) {
   e.dead = true;
   run.kills++; W.waveKills++;
   burst(e.x, e.y, e.d.color, (8 + e.r / 3) | 0, 200);
+  if (W.rings.length < 30) W.rings.push({ x: e.x, y: e.y, r: e.r * 0.5, maxR: e.r * 1.7 + 8, life: 0.22, max: 0.22, color: '#ffffff', width: 3 });
   if (!G.fxLevel) puff(e.x, e.y, e.d.dark, e.r, e.r > 30 ? 5 : 2);
   if (W.rings.length < 80) W.rings.push({ x: e.x, y: e.y, r: e.r * 0.4, maxR: e.r * 1.7, life: 0.18, max: 0.18, color: '#fff1d6', width: 3 });
   Sfx.play('kill');
@@ -1326,9 +1338,27 @@ function puff(x, y, color, r, n = 3) {
     W.particles.push({ x: x + Math.cos(a) * r * 0.3, y: y + Math.sin(a) * r * 0.3, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 15, life: l, max: l, size: r * rand(0.5, 0.8), color, drag: 3, kind: 'puff' });
   }
 }
+/* 伤害数字：同一敌人 0.3 秒内连续的普通 / 灼烧伤害合并成一个数字（重新弹一下），暴击单独显示；字号随伤害变大 */
+function dmgSize(kind, v) {
+  const b = Math.log2(Math.max(1, v));
+  return kind === 'crit' ? Math.min(32, 19 + b * 1.4) : kind === 'burn' ? Math.min(16, 11 + b * 0.6) : Math.min(24, 12.5 + b * 1.2);
+}
+function dmgText(e, dmg, kind) {
+  const t = e.dtx;
+  if (kind !== 'crit' && t && t.kind === kind && t.life > 0 && W.time - e.dtxT < 0.3) {
+    t.val += dmg; t.s = String(t.val); t.size = dmgSize(kind, t.val);
+    t.life = t.max; t.vy = Math.min(t.vy, -70); e.dtxT = W.time;
+    return;
+  }
+  const col = kind === 'crit' ? '#ffd54f' : kind === 'burn' ? '#ffab66' : '#ffffff';
+  addText(e.x + rand(-8, 8), e.y - e.r - 4, String(dmg), col, dmgSize(kind, dmg), kind === 'crit' ? 0.9 : 0.7, kind);
+  const nt = W.texts[W.texts.length - 1];
+  nt.val = dmg; if (kind === 'crit') nt.rot = rand(-0.18, 0.18);
+  if (kind !== 'crit') { e.dtx = nt; e.dtxT = W.time; }
+}
 /* 飘字 kind：dmg 普通伤害 / crit 暴击 / burn 灼烧 / hurt 玩家受伤 / heal 回血 / 其余为提示文字 */
 function addText(x, y, s, color, size, life = 0.75, kind = 'msg') {
-  if (W.texts.length > (G.fxLevel ? 50 : 120)) W.texts.shift();
+  if (W.texts.length > (G.fxLevel ? 50 : 120)) W.texts.shift().life = 0;   // 置零，避免还被合并伤害引用
   const up = kind === 'crit' ? 150 : kind === 'burn' ? 50 : kind === 'msg' ? 60 : 110;
   W.texts.push({ x, y, s, color, size, life, max: life, kind, vx: kind === 'msg' ? 0 : rand(-30, 30), vy: -up });
 }
@@ -1339,7 +1369,13 @@ function updateEffects(dt) {
     q.vx *= f; q.vy *= f; q.x += q.vx * dt; q.y += q.vy * dt;
   }
   W.particles = W.particles.filter(q => q.life > 0);
-  for (const t of W.texts) { t.life -= dt; t.x += t.vx * dt; t.y += t.vy * dt; const f = Math.exp(-5 * dt); t.vx *= f; t.vy = t.vy * f - 6 * dt; }
+  for (const t of W.texts) {
+    t.life -= dt; t.x += t.vx * dt; t.y += t.vy * dt;
+    if (t.kind === 'dmg' || t.kind === 'crit' || t.kind === 'burn') { t.vx *= Math.exp(-3 * dt); t.vy = t.vy * Math.exp(-2.5 * dt) + 260 * dt; }   // 抛物线
+    else { const f = Math.exp(-5 * dt); t.vx *= f; t.vy = t.vy * f - 6 * dt; }
+  }
+  if (W.hits) { for (const h of W.hits) h.life -= dt; W.hits = W.hits.filter(h => h.life > 0); }
+  if (W.hurtFlash > 0) W.hurtFlash -= dt;
   W.texts = W.texts.filter(t => t.life > 0);
   for (const r of W.rings) r.life -= dt;
   W.rings = W.rings.filter(r => r.life > 0);

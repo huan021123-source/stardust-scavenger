@@ -232,6 +232,7 @@ export function render() {
   ctx.globalCompositeOperation = 'source-over';
   drawEBullets();
   drawRings();
+  drawHits();
   drawTexts();
   ctx.restore();
   drawAtmosphere();
@@ -283,6 +284,10 @@ function drawAtmosphere() {
   }
   ctx.fillStyle = vignetteGr; ctx.fillRect(0, 0, VW, VH);
   // 低血量时屏幕边缘泛红、随心跳闪动
+  if (!W.demo && run && W.hurtFlash > 0 && dangerGr) {             // 受伤：屏幕边缘红闪
+    ctx.globalAlpha = Math.min(1, W.hurtFlash / 0.35) * 0.85;
+    ctx.fillStyle = dangerGr; ctx.fillRect(0, 0, VW, VH); ctx.globalAlpha = 1;
+  }
   if (!W.demo && run && G.state === 'playing' && !W.player.dead) {
     const f = W.player.hp / run.stats.maxHp;
     if (f < 0.35) {
@@ -562,6 +567,11 @@ function drawEnemy(e) {
   ctx.fillStyle = 'rgba(0,0,0,0.28)';
   ctx.beginPath(); ell(ctx, 0, r * 0.75, r * 0.95, r * 0.38); ctx.fill();
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (e.hitT > 0) {                                               // 受击：沿子弹方向后仰 + 挤压回弹
+    const k = e.hitT / 0.14, bk = (d.bar ? 1.5 : 3.5) * k;
+    ctx.translate(Math.cos(e.hitA) * bk, Math.sin(e.hitA) * bk);
+    ctx.scale(1 + 0.16 * k, 1 - 0.13 * k);
+  }
   const esp = sprite(e.type === 'queen' && e.phase === 3 ? 'queen3' : e.type);
   if (esp) drawEnemySprite(e, r, esp, fl);
   else switch (e.type) {
@@ -1673,6 +1683,24 @@ function drawParticles() {
   ctx.globalAlpha = 1;
 }
 
+/* 命中火花：沿子弹方向的十字星芒 + 白色核心，0.13 秒内收缩消失 */
+function drawHits() {
+  if (!W.hits || !W.hits.length) return;
+  ctx.globalCompositeOperation = 'lighter';
+  for (const h of W.hits) {
+    const f = h.life / h.max, k = 1 - f, L = (8 + 12 * k) * h.s, Wd = (3.2 * f + 0.6) * h.s;
+    ctx.save(); ctx.translate(h.x, h.y); ctx.rotate(h.a);
+    ctx.globalAlpha = f; ctx.fillStyle = h.c;
+    ctx.beginPath();                                              // 长轴沿子弹方向，短轴垂直
+    ctx.moveTo(-L * 1.25, 0); ctx.lineTo(0, -Wd); ctx.lineTo(L * 0.6, 0); ctx.lineTo(0, Wd); ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(0, -L * 0.7); ctx.lineTo(Wd * 0.8, 0); ctx.lineTo(0, L * 0.7); ctx.lineTo(-Wd * 0.8, 0); ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = f * 0.9; ctx.fillStyle = '#ffffff'; circ(ctx, 0, 0, (2.5 + 3 * f) * h.s); ctx.fill();
+    ctx.restore();
+  }
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+}
+
 /* 冲击波：宽而淡的辉光圈 + 清晰的亮圈 */
 function drawRings() {
   for (const r of W.rings) {
@@ -1695,14 +1723,14 @@ const TEXT_EDGE = { crit: '#4a1d00' };     // 其余统一用近黑描边，彩�
 function drawTexts() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
-  const fx = !G.fxLevel;
+  const fx = !G.fxLevel, zk = clamp(0.9 / G.ZOOM, 1, 1.5);   // 竖屏世界缩小时把字放大回来，保证手机上看得清
   for (const t of W.texts) {
     const age = t.max - t.life, k = t.kind;
     const pop = k === 'msg' ? (age < 0.1 ? 1 + (0.1 - age) * 4 : 1)
       : age < 0.08 ? 0.5 + age / 0.08 * (k === 'crit' ? 1.0 : 0.75)       // 弹出：先放大
       : age < 0.2 ? (k === 'crit' ? 1.5 : 1.25) - (age - 0.08) / 0.12 * (k === 'crit' ? 0.5 : 0.25) : 1;
     const fade = Math.min(1, t.life / 0.25);
-    const size = Math.round(t.size * pop * (0.85 + 0.15 * fade));
+    const size = Math.round(t.size * zk * pop * (0.85 + 0.15 * fade));
     let x = t.x, y = t.y;
     if (k === 'hurt' && age < 0.25) x += Math.sin(age * 90) * 3 * (1 - age / 0.25);
     ctx.globalAlpha = fade;
@@ -1717,6 +1745,8 @@ function drawTexts() {
       ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = fade;
     }
     if (k === 'heal' && fx) { ctx.globalCompositeOperation = 'lighter'; glow(x, y, size * 1.1, '#3dff9a', 0.35 * fade); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = fade; }
+    const rot = t.rot || 0;
+    if (rot) { ctx.save(); ctx.translate(x, y); ctx.rotate(rot); x = 0; y = 0; }
     ctx.font = `900 ${size}px ${FONT}`;
     const edge = TEXT_EDGE[k] || '#150b22';
     const lw = Math.max(3, size * 0.22);
@@ -1732,6 +1762,7 @@ function drawTexts() {
       ctx.save(); ctx.beginPath(); ctx.rect(x - size * 3, y - size, size * 6, size * 0.62); ctx.clip();
       ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fillText(t.s, x, y); ctx.restore();
     }
+    if (rot) ctx.restore();
   }
   ctx.globalAlpha = 1;
 }
