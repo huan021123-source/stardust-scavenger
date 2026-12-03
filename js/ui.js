@@ -14,7 +14,7 @@ import { setSetting } from './settings.js';
 import { shuffle, tierVal, clamp, rr } from './util.js';
 import * as core from './core.js';
 import { drawRobot } from './render.js';
-import { C, font, region, button, text, measure, wrap, segLine, dustIcon, panel, overlay, icon, isPressed } from './ui-kit.js';
+import { C, font, region, button, text, measure, wrap, segLine, dustIcon, dustPill, drawGem, panel, overlay, icon, isPressed } from './ui-kit.js';
 
 /* ---------------- 本地纪录 ---------------- */
 const REC_KEY = 'stardust-scavenger-v1';
@@ -198,7 +198,7 @@ function weaponEntries(id, tier, full, compare) {
       E.push({ segs: [['已有 ', C.muted], [`${TIER_ROMAN[bt]} 级 ×${owned.length}`, TIER_COLORS[bt]], [`，伤害 ${Math.round(core.weaponDamage(d, bt))}`, C.muted]] });
     }
   }
-  E.push({ segs: [[`间隔 ${core.weaponCooldown(d, tier).toFixed(2)}s · 射程 ${Math.round(core.weaponRange(d))}`, C.text]] });
+  E.push({ segs: [[`间隔 ${core.weaponCooldown(d, tier).toFixed(2)} 秒 · 射程 ${Math.round(core.weaponRange(d))}`, C.text]] });
   const cnt = tierVal(P.count, tier);
   if (cnt > 1) E.push({ segs: [[`每次发射 ${cnt} 枚`, C.soft]] });
   if (d.critBonus) E.push({ segs: [[`暴击率 +${d.critBonus}%`, C.soft]] });
@@ -249,10 +249,17 @@ function canCombine(i) {
 /* ---------------- 小部件 ---------------- */
 function card(x, y, w, h, tc, locked) {
   const g = G.ctx;
+  g.fillStyle = 'rgba(0,0,0,0.35)'; rr(g, x, y + 3, w, h, 12); g.fill();          // 底部厚边
   const gr = g.createLinearGradient(0, y, 0, y + h);
-  gr.addColorStop(0, '#2a2047'); gr.addColorStop(1, '#1c1532');
+  gr.addColorStop(0, '#2e2350'); gr.addColorStop(1, '#1a1430');
   g.fillStyle = gr; rr(g, x, y, w, h, 12); g.fill();
-  g.lineWidth = 2; g.strokeStyle = tc; g.stroke();
+  g.save(); rr(g, x, y, w, h, 12); g.clip();
+  const hg = g.createLinearGradient(0, y, 0, y + 64);                                  // 顶部一抹品阶色
+  hg.addColorStop(0, tc + '40'); hg.addColorStop(1, tc + '00');
+  g.fillStyle = hg; g.fillRect(x, y, w, 64);
+  g.fillStyle = tc; g.fillRect(x, y, w, 3);
+  g.restore();
+  g.lineWidth = 2; g.strokeStyle = tc + 'cc'; rr(g, x, y, w, h, 12); g.stroke();
   if (locked) {
     g.save();
     if (g.setLineDash) g.setLineDash([6, 4]);
@@ -260,6 +267,18 @@ function card(x, y, w, h, tc, locked) {
     rr(g, x - 3.5, y - 3.5, w + 7, h + 7, 14); g.stroke();
     g.restore();
   }
+}
+/* 大图标：深色圆角底 + 品阶色光晕 */
+function heroIcon(x, y, s, key, tier, tc) {
+  const g = G.ctx;
+  g.fillStyle = 'rgba(8,5,18,0.55)'; rr(g, x, y, s, s, s * 0.22); g.fill();
+  g.save(); rr(g, x, y, s, s, s * 0.22); g.clip();
+  const gl = g.createRadialGradient(x + s / 2, y + s * 0.55, 0, x + s / 2, y + s * 0.55, s * 0.7);
+  gl.addColorStop(0, tc + '55'); gl.addColorStop(1, tc + '00');
+  g.fillStyle = gl; g.fillRect(x, y, s, s);
+  g.restore();
+  g.lineWidth = 1.5; g.strokeStyle = tc + '66'; rr(g, x, y, s, s, s * 0.22); g.stroke();
+  icon(key, x + s / 2, y + s / 2, s * 0.84, tier);
 }
 function iconBox(x, y, s, key, tier) {
   const g = G.ctx;
@@ -467,13 +486,26 @@ function drawMenu() {
   const cx = VW / 2;
   let y = Math.max(l.top + 50, VH * 0.22);
   const ts = Math.min(68, VW / 6.4);
+  {
+    const hr = ts * 3, hg = g.createRadialGradient(cx, y, 0, cx, y, hr);
+    hg.addColorStop(0, 'rgba(86,240,210,0.16)'); hg.addColorStop(0.5, 'rgba(160,110,255,0.08)'); hg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = hg; g.fillRect(cx - hr, y - hr, hr * 2, hr * 2);
+  }
   g.font = font(ts, 900); g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillText('星屑拾荒者', cx, y + 5);
+  g.lineJoin = 'round'; g.lineWidth = 7; g.strokeStyle = '#1a0f33'; g.strokeText('星屑拾荒者', cx, y + 4);
+  g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillText('星屑拾荒者', cx, y + 6);
+  g.strokeText('星屑拾荒者', cx, y);
   const tg = g.createLinearGradient(0, y - ts / 2, 0, y + ts / 2);
   tg.addColorStop(0, '#ffffff'); tg.addColorStop(0.45, '#b8fff1'); tg.addColorStop(0.7, '#56f0d2'); tg.addColorStop(1, '#ff79b8');
   g.fillStyle = tg; g.fillText('星屑拾荒者', cx, y);
   y += ts * 0.78;
-  text('S T A R D U S T   S C A V E N G E R', cx, y, 11, C.muted, 'center', 700);
+  {
+    const sub = '荒 星 拾 荒  ·  虫 群 求 生', sw = measure(sub, 12, 700);
+    const g = G.ctx;
+    g.strokeStyle = 'rgba(157,147,194,0.45)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(cx - sw / 2 - 34, y); g.lineTo(cx - sw / 2 - 10, y); g.moveTo(cx + sw / 2 + 10, y); g.lineTo(cx + sw / 2 + 34, y); g.stroke();
+    text(sub, cx, y, 12, '#b9b0dc', 'center', 700);
+  }
   y += 32;
   const tagW = Math.min(l.LW - 20, 420);
   for (const sentence of ['一台小小的拾荒机器人，', '迫降在被虫群占领的荒星。', '收集星屑、武装自己，', '撑过 20 波攻势，击败星屑虫后。']) {
@@ -504,6 +536,27 @@ function drawMenu() {
   text(r.runs ? `已出征 ${r.runs} 次 · 通关 ${wins} 次` : '按住屏幕拖动来移动，武器会自动攻击', cx, y, 12, C.muted, 'center', 400);
   // 健康游戏忠告
   const hb = l.bottom - 6;
+  // 底部空位：展示上次使用的角色（站在发光的小平台上，周围漂着星屑）
+  const top = y + 24, bot = hb - 34;
+  if (bot - top > 100) {
+    const ch = CHARACTERS.find(c => c.id === (saved ? saved.char : UI.selChar)) || CHARACTERS[0];
+    const k = Math.min(2.3, (bot - top) / 66), fy = bot - 10 * k, t = UI.t;
+    const pg = g.createRadialGradient(cx, fy, 0, cx, fy, 46 * k);
+    pg.addColorStop(0, 'rgba(86,240,210,0.28)'); pg.addColorStop(1, 'rgba(86,240,210,0)');
+    g.fillStyle = pg; g.beginPath(); g.ellipse(cx, fy, 46 * k, 11 * k, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(86,240,210,0.5)'; g.lineWidth = 2;
+    g.beginPath(); g.ellipse(cx, fy, 26 * k, 8 * k, 0, 0, Math.PI * 2); g.stroke();
+    for (let i = 0; i < 5; i++) {
+      const a = t * 0.6 + i / 5 * Math.PI * 2, rx = 40 * k, ry = 12 * k;
+      const gx = cx + Math.cos(a) * rx, gy = fy - 22 * k + Math.sin(a) * ry + Math.sin(t * 2 + i) * 3;
+      g.globalAlpha = Math.sin(a) > 0 ? 1 : 0.55;
+      drawGem(g, gx, gy, 5 + k * 1.2, Math.sin(t + i) * 0.3);
+    }
+    g.globalAlpha = 1;
+    g.save(); g.translate(cx, fy - 17 * k); g.scale(k, k);
+    drawRobot(g, ch, { face: 1, t });
+    g.restore();
+  }
   text('抵制不良游戏，拒绝盗版游戏。注意自我保护，谨防受骗上当。', cx, hb - 16, 10.5, 'rgba(255,255,255,0.42)', 'center', 400);
   text('适度游戏益脑，沉迷游戏伤身。合理安排时间，享受健康生活。', cx, hb, 10.5, 'rgba(255,255,255,0.42)', 'center', 400);
 }
@@ -789,37 +842,50 @@ function drawOffer(o, i, x, y, w, h) {
   const isW = o.kind === 'weapon', def = isW ? WEAPONS[o.id] : ITEMS[o.id], tc = TIER_COLORS[o.tier];
   card(x, y, w, h, tc, o.locked);
   region('offer' + i, x, y, w, h, () => { UI.modal = { type: 'offer', i }; });
-  iconBox(x + 8, y + 8, 34, (isW ? 'w:' : 'i:') + o.id, o.tier);
-  segLine([[def.name, tc], [isW ? ' ' + TIER_ROMAN[o.tier] : '', tc]], x + 48, y + 18, 14, w - 54, 800);
-  text(isW ? `${def.type === 'melee' ? '近战' : '远程'}武器 · ${TIER_NAMES[o.tier]}` : `道具 · ${TIER_NAMES[o.tier]}`, x + 48, y + 35, 11, C.muted, 'left', 400);
-  let ly = y + 50;
+  const is = Math.min(56, Math.max(40, h * 0.27));
+  heroIcon(x + 9, y + 11, is, (isW ? 'w:' : 'i:') + o.id, o.tier, tc);
+  const tx = x + is + 17, tw = w - is - 23;
+  segLine([[def.name, '#ffffff'], [isW ? ' ' + TIER_ROMAN[o.tier] : '', tc]], tx, y + 11 + is * 0.3, 15, tw, 800);
+  const tag = isW ? `${def.type === 'melee' ? '近战' : '远程'}武器` : '道具';
+  {
+    const g = G.ctx, ty = y + 11 + is * 0.72, tn = TIER_NAMES[o.tier];
+    const w1 = measure(tn, 10.5, 800) + 10;
+    g.fillStyle = tc + '33'; rr(g, tx, ty - 8, w1, 16, 5); g.fill();
+    text(tn, tx + w1 / 2, ty, 10.5, tc, 'center', 800);
+    text(tag, tx + w1 + 6, ty, 11, C.muted, 'left', 400);
+  }
+  let ly = y + 11 + is + 8;
   const note = offerNote(o);
-  if (note) { chip(note.s, x + 8, ly, note.c); ly += 21; }
-  const lines = layoutEntries(isW ? weaponEntries(o.id, o.tier, false, true) : itemEntries(o.id, true), w - 16, 12);
-  const maxL = Math.max(0, Math.floor((y + h - 44 - ly) / 16));
+  if (note) { chip(note.s, x + 9, ly, note.c); ly += 21; }
+  const lines = layoutEntries(isW ? weaponEntries(o.id, o.tier, false, true) : itemEntries(o.id, true), w - 18, 12);
+  const maxL = Math.max(0, Math.floor((y + h - 46 - ly) / 17));
   for (let k = 0; k < Math.min(maxL, lines.length); k++) {
     const more = k === maxL - 1 && lines.length > maxL;
-    segLine(more ? [['… 点开看全部', C.muted]] : lines[k], x + 8, ly + 8 + k * 16, 12, w - 16);
+    segLine(more ? [['… 点开看全部', C.muted]] : lines[k], x + 9, ly + 8 + k * 17, 12, w - 18);
   }
   const can = run.stardust >= o.price;
-  button('buy' + i, x + 8, y + h - 38, w - 54, 30, '', { price: o.price, dim: !can, size: 14 }, () => buy(i));
-  button('lock' + i, x + w - 40, y + h - 38, 32, 30, '', { icon: o.locked ? 'ui:lock' : 'ui:unlock', size: 16, kind: o.locked ? 'on' : 'normal' }, () => toggleLock(i));
+  button('buy' + i, x + 8, y + h - 40, w - 54, 34, '', { price: o.price, dim: !can, size: 15, kind: can ? 'gold' : 'normal' }, () => buy(i));
+  button('lock' + i, x + w - 40, y + h - 40, 32, 34, '', { icon: o.locked ? 'ui:lock' : 'ui:unlock', size: 16, kind: o.locked ? 'on' : 'normal' }, () => toggleLock(i));
 }
 
 function drawShop() {
   overlay(0.84);
   const l = L(), run = G.run;
   let y = l.top;
-  text(`第 ${run.wave} 波完成`, l.x0, y + 12, 19, C.text, 'left', 900);
-  const info = [];
+  {
+    const g = G.ctx;
+    g.fillStyle = 'rgba(30,22,54,0.85)'; rr(g, l.x0 - 4, y - 4, l.LW + 8, 50, 12); g.fill();
+    g.lineWidth = 1.5; g.strokeStyle = C.line2; g.stroke();
+    drawGem(g, l.x0 + 17, y + 21, 17, -0.15);
+  }
+  text('星屑补给站', l.x0 + 38, y + 11, 18, C.text, 'left', 900);
+  const info = [`第 ${run.wave} 波完成`];
   if (run.lastHarvest) info.push(`收获 ${run.lastHarvest > 0 ? '+' : ''}${run.lastHarvest}`);
   if (run.lastInterest) info.push(`利息 +${run.lastInterest}`);
   info.push(`击杀 ${run.kills}`);
-  text(info.join(' · '), l.x0, y + 34, 11, C.muted, 'left', 400);
-  const ds = String(run.stardust), dw = measure(ds, 24, 900);
-  text(ds, l.x0 + l.LW, y + 17, 24, '#c8fff3', 'right', 900);
-  dustIcon(l.x0 + l.LW - dw - 14, y + 17, 13);
-  y += 48;
+  text(info.join(' · '), l.x0 + 38, y + 32, 11, C.muted, 'left', 400);
+  dustPill(l.x0 + l.LW - 4, y + 21, run.stardust, 20);
+  y += 58;
 
   // 底栏
   const bh = 46, by = l.bottom - bh, rw = 104, sw = 62;
@@ -828,7 +894,7 @@ function drawShop() {
   button('s-stats', l.x0 + rw + 8, by, sw, bh, '属性', { size: 14 }, () => { UI.modal = { type: 'stats' }; UI.statSel = null; });
   const nx = l.x0 + rw + sw + 16;
   const nw = run.wave + 1;
-  const nextLabel = !run.endless && nw >= MAX_WAVE ? '开始最终波' : isBossWave(nw) ? `第 ${nw} 波 · Boss` : `开始第 ${nw} 波`;
+  const nextLabel = !run.endless && nw >= MAX_WAVE ? '开始最终波' : isBossWave(nw) ? `第 ${nw} 波 · 首领战` : `开始第 ${nw} 波`;
   button('s-next', nx, by, l.x0 + l.LW - nx, bh, nextLabel, { kind: 'primary', size: 16 }, nextWave);
 
   // 道具行 / 武器行（自下而上排）
@@ -840,7 +906,7 @@ function drawShop() {
   // 商品卡片
   const cols = l.wide ? 4 : 2, rows = 4 / cols, gap = 8;
   const cw = (l.LW - gap * (cols - 1)) / cols;
-  const chh = Math.min(l.wide ? 250 : 205, (wlabelY - 14 - y - gap * (rows - 1)) / rows);
+  const chh = Math.min(l.wide ? 250 : 240, (wlabelY - 14 - y - gap * (rows - 1)) / rows);
   run.shop.forEach((o, i) => drawOffer(o, i, l.x0 + (i % cols) * (cw + gap), y + Math.floor(i / cols) * (chh + gap), cw, chh));
 
   text(`武器 ${run.weapons.length}/${mw}`, l.x0, wlabelY, 12, C.muted, 'left', 700);
@@ -999,7 +1065,7 @@ function drawViewModal(m, l) {
   const rows = [];
   if (isW) {
     rows.push([`伤害 ${def.dmg.join(' / ')}（按品质）`, C.text]);
-    rows.push([`冷却 ${def.cd.map(v => v + 's').join(' / ')}`, C.text]);
+    rows.push([`冷却 ${def.cd.map(v => v + ' 秒').join(' / ')}`, C.text]);
     rows.push([`射程 ${def.range} · 价格 ${def.price} 起`, C.text]);
   } else {
     Object.entries(def.mods || {}).forEach(([k, v]) => rows.push([fmtStat(k, v), v > 0 ? C.pos : C.neg]));

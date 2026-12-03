@@ -140,27 +140,53 @@ export function panel(x, y, w, h, o = {}) {
   rr(g, x, y, w, h, o.r != null ? o.r : 14); g.fill();
   g.lineWidth = o.lw || 1.5; g.strokeStyle = o.stroke || C.line; g.stroke();
 }
+/* 星屑余额胶囊：右对齐到 rx，返回宽度 */
+export function dustPill(rx, cy, n, size = 20) {
+  const g = G.ctx, s = String(n), tw = measure(s, size, 900), h = size + 14, w = tw + size * 1.3 + 22, x = rx - w;
+  g.fillStyle = 'rgba(6,30,32,0.75)'; rr(g, x, cy - h / 2, w, h, h / 2); g.fill();
+  g.lineWidth = 1.5; g.strokeStyle = 'rgba(86,240,210,0.55)'; g.stroke();
+  dustIcon(x + 8 + size * 0.5, cy, size * 0.6);
+  text(s, rx - 12, cy + 1, size, '#c8fff3', 'right', 900);
+  return w;
+}
 export function overlay(a = 0.78) { const g = G.ctx; g.fillStyle = `rgba(8,5,18,${a})`; g.fillRect(0, 0, G.VW, G.VH); }
 /* 画图标（key 见 icons.js），(x, y) 为中心 */
 export function icon(key, x, y, size, tier) { drawIcon(G.ctx, key, x, y, size, tier); }
 
-/* 按钮：o.kind = primary | normal | danger | on；o.icon 左侧图标；o.price 显示星屑价格；o.dim 变暗但仍可点 */
+/* 按钮：o.kind = primary | gold | normal | danger | on；o.icon 左侧图标；o.price 显示星屑价格；o.dim 变暗但仍可点 */
 export function button(key, x, y, w, h, label, o = {}, onTap) {
   const g = G.ctx, pr = isPressed(key), kind = o.kind || 'normal';
+  const r = o.r != null ? o.r : 10, lip = Math.min(4, h * 0.09);     // 玩具感：按钮底下有一道厚边，按下时整体压下去
   g.save();
-  if (pr) g.translate(0, 1.5);
   g.globalAlpha = o.dim ? 0.5 : 1;
+  g.fillStyle = kind === 'primary' ? '#12806f' : kind === 'gold' ? '#9a5a12' : kind === 'on' ? '#1f9c86' : kind === 'danger' ? '#4a1830' : '#120c22';
+  rr(g, x, y + lip, w, h - lip, r); g.fill();
+  const dy = pr ? lip : 0, fh = h - lip;
+  g.translate(0, dy);
   if (kind === 'primary') {
-    const gr = g.createLinearGradient(0, y, 0, y + h);
-    gr.addColorStop(0, pr ? '#58e0c6' : '#6ff7dc'); gr.addColorStop(1, '#24c2a6');
+    const gr = g.createLinearGradient(0, y, 0, y + fh);
+    gr.addColorStop(0, pr ? '#5fe6cc' : '#7dfbe2'); gr.addColorStop(1, '#2cc9ac');
+    g.fillStyle = gr;
+  } else if (kind === 'gold') {
+    const gr = g.createLinearGradient(0, y, 0, y + fh);
+    gr.addColorStop(0, pr ? '#f5cd72' : '#ffe08f'); gr.addColorStop(1, '#f0a53a');
     g.fillStyle = gr;
   } else if (kind === 'on') g.fillStyle = C.accent;
-  else g.fillStyle = pr ? '#3a2d6a' : '#261d42';
-  rr(g, x, y, w, h, o.r != null ? o.r : 10); g.fill();
+  else {
+    const gr = g.createLinearGradient(0, y, 0, y + fh);
+    gr.addColorStop(0, pr ? '#3d3070' : '#33285c'); gr.addColorStop(1, pr ? '#2c2254' : '#221a3e');
+    g.fillStyle = gr;
+  }
+  rr(g, x, y, w, fh, r); g.fill();
   g.lineWidth = 1.5;
-  g.strokeStyle = kind === 'primary' ? '#9ffbe9' : kind === 'danger' ? '#a04563' : kind === 'on' ? C.accent : C.line2;
+  g.strokeStyle = kind === 'primary' ? '#b5fff0' : kind === 'gold' ? '#fff0c4' : kind === 'danger' ? '#a04563' : kind === 'on' ? '#a8fff0' : C.line2;
   g.stroke();
-  const col = kind === 'primary' || kind === 'on' ? '#062019' : (o.color || C.text);
+  g.save(); rr(g, x, y, w, fh, r); g.clip();                          // 上半部高光
+  g.fillStyle = kind === 'primary' || kind === 'on' || kind === 'gold' ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.06)';
+  rr(g, x + 3, y + 2, w - 6, fh * 0.42, Math.max(2, r - 3)); g.fill();
+  g.restore();
+  h = fh;
+  const col = kind === 'primary' || kind === 'on' ? '#062019' : kind === 'gold' ? '#3a2200' : (o.color || C.text);
   const size = o.size || 15, cy = y + h / 2, gap = 6;
   // 依次排列：图标 / 文字 / 星屑价格，整体水平居中
   g.font = font(size, 800);
@@ -175,5 +201,5 @@ export function button(key, x, y, w, h, label, o = {}, onTap) {
   if (pw) { dustIcon(sx + size * 0.32, cy, size * 0.52); text(ps, sx + dw, cy + 0.5, size, col, 'left', 800); }
   if (o.draw) o.draw(x, y, w, h, col);
   g.restore();
-  if (onTap) region(key, x, y, w, h, onTap);
+  if (onTap) region(key, x, y, w, h + lip, onTap);
 }
