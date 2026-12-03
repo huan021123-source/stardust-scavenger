@@ -14,7 +14,7 @@ import { setSetting } from './settings.js';
 import { shuffle, tierVal, clamp, rr } from './util.js';
 import * as core from './core.js';
 import { drawRobot } from './render.js';
-import { sprite, frameIndex, drawFrame } from './sprites.js';
+import { sprite, frameIndex, drawFrame, loadProgress } from './sprites.js';
 import { C, font, region, button, text, measure, wrap, segLine, dustIcon, dustPill, drawGem, panel, overlay, icon, isPressed } from './ui-kit.js';
 
 /* ---------------- 本地纪录 ---------------- */
@@ -1770,6 +1770,90 @@ function drawModalBody(m, l) {
 /* =========================================================
  *  每帧入口 / 初始化 / 键盘
  * ========================================================= */
+/* ---------------- 加载界面：等精灵图集下载完再淡出到主菜单 ----------------
+ * 至少显示 0.8 秒避免一闪而过；最多等 12 秒，超时就直接进（缺的图用代码绘制） */
+const BOOT_TIPS = [
+  '「拾取范围」越大，星屑隔得越远就会被吸过来',
+  '买下同名同品质的武器会自动合成，升一个品质',
+  '第 5、10、15、18 波有精英，第 20 波是首领',
+  '「幸运」越高，商店越容易刷出高品质商品',
+  '护盾能挡下一次伤害，每 8 秒恢复一层',
+  '武器会自动开火，专心走位就好',
+];
+const boot = { on: true, t0: -1, p: 0, fade: 0, tip: Math.floor(Math.random() * BOOT_TIPS.length) };
+const BOOT_STARS = Array.from({ length: 70 }, (_, i) => {
+  const r = (n) => { const x = Math.sin(i * 127.1 + n * 311.7) * 43758.5453; return x - Math.floor(x); };
+  return [r(1), r(2), 0.5 + r(3) * 1.6, r(4) * 6.28];
+});
+function drawBoot(dt, t) {
+  if (!boot.on) return;
+  const g = G.ctx, VW = G.VW, VH = G.VH, cx = VW / 2;
+  if (boot.t0 < 0) boot.t0 = t;
+  const el = t - boot.t0, target = loadProgress();
+  boot.p += (target - boot.p) * Math.min(1, dt * 8);
+  if (target >= 1 && target - boot.p < 0.01) boot.p = 1;
+  if (boot.fade > 0 || (boot.p >= 1 && el > 0.8) || el > 12) boot.fade += dt / 0.45;
+  if (boot.fade >= 1) { boot.on = false; return; }
+  g.save();
+  g.globalAlpha = 1 - Math.max(0, boot.fade);
+  region('boot', 0, 0, VW, VH, null);                             // 加载中挡住点击
+  // 背景：深紫径向渐变 + 闪烁星点
+  const bg = g.createRadialGradient(cx, VH * 0.4, 10, cx, VH * 0.4, Math.max(VW, VH) * 0.8);
+  bg.addColorStop(0, '#2a1a52'); bg.addColorStop(0.55, '#140d2b'); bg.addColorStop(1, '#0a0716');
+  g.fillStyle = bg; g.fillRect(0, 0, VW, VH);
+  const a0 = g.globalAlpha;
+  for (const [sx, sy, sr, ph] of BOOT_STARS) {
+    g.globalAlpha = a0 * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 2 + ph)));
+    g.fillStyle = sr > 1.7 ? '#bdfcf0' : '#ffffff'; g.fillRect(sx * VW, sy * VH, sr, sr);
+  }
+  g.globalAlpha = a0;
+  // 标题 + 环绕的星屑
+  const ty = VH * 0.36, fs = Math.min(56, VW / 6.5);
+  rays(cx, ty, Math.min(VW, 520) * 0.62, '255,209,102', t, 12, 0.12);
+  for (let i = 0; i < 6; i++) {
+    const a = t * 0.9 + i / 6 * Math.PI * 2, rx = fs * 3.1, ry = fs * 0.68;
+    const gx = cx + Math.cos(a) * rx, gy = ty + Math.sin(a) * ry, front = Math.sin(a) > 0;
+    if (!front) { g.globalAlpha = a0 * 0.45; drawGem(g, gx, gy, 9, a * 0.7); g.globalAlpha = a0; }
+  }
+  bigTitle('星屑拾荒者', cx, ty + Math.sin(t * 2) * 3, fs, ['#ffffff', '#fff1c4', '#ffc35c']);
+  for (let i = 0; i < 6; i++) {
+    const a = t * 0.9 + i / 6 * Math.PI * 2, rx = fs * 3.1, ry = fs * 0.68;
+    if (Math.sin(a) > 0) drawGem(g, cx + Math.cos(a) * rx, ty + Math.sin(a) * ry, 12, a * 0.7);
+  }
+  text('STARDUST SCAVENGER', cx, ty + fs * 1.02, 12, 'rgba(189,252,240,0.6)', 'center', 800);
+  // 进度条：角色在条上跑
+  const bw = Math.min(300, VW - 80), bx = cx - bw / 2, by = VH * 0.62, bh = 16;
+  g.fillStyle = 'rgba(0,0,0,0.55)'; rr(g, bx - 3, by - 1.5, bw + 6, bh + 6, 11); g.fill();
+  g.fillStyle = '#1c1238'; rr(g, bx, by, bw, bh, 8); g.fill();
+  const fw = Math.max(bh, bw * boot.p);
+  const fg = g.createLinearGradient(0, by, 0, by + bh); fg.addColorStop(0, '#8affe0'); fg.addColorStop(1, '#22b89a');
+  g.fillStyle = fg; rr(g, bx, by, fw, bh, 8); g.fill();
+  g.save(); rr(g, bx, by, fw, bh, 8); g.clip();                    // 斜纹流动
+  g.fillStyle = 'rgba(255,255,255,0.16)';
+  for (let k = -1; k < bw / 14 + 1; k++) {
+    const sx = bx + k * 14 + (t * 30) % 14;
+    g.beginPath(); g.moveTo(sx, by + bh); g.lineTo(sx + 7, by + bh); g.lineTo(sx + 14, by); g.lineTo(sx + 7, by); g.closePath(); g.fill();
+  }
+  g.fillStyle = 'rgba(255,255,255,0.3)'; rr(g, bx + 4, by + 2, fw - 8, 4, 2); g.fill();
+  g.restore();
+  g.lineWidth = 1.5; g.strokeStyle = 'rgba(255,255,255,0.14)'; rr(g, bx, by, bw, bh, 8); g.stroke();
+  const ch = CHARACTERS.find(c => c.id === UI.selChar) || CHARACTERS[0];
+  g.save(); g.translate(bx + fw - 4, by - 15); g.scale(0.85, 0.85);
+  drawRobot(g, ch, { face: 1, t, moving: true, walkT: t * 9 });
+  g.restore();
+  text(`正在收集星屑…  ${Math.round(boot.p * 100)}%`, cx, by + bh + 22, 13, '#e3dcff', 'center', 800);
+  // 小贴士（每 3 秒换一条）
+  const tip = BOOT_TIPS[(boot.tip + Math.floor(el / 3)) % BOOT_TIPS.length], tf = (el % 3) / 3;
+  g.globalAlpha = a0 * Math.min(1, tf * 6, (1 - tf) * 6);
+  text('小贴士：' + tip, cx, by + bh + 52, 12, 'rgba(255,209,102,0.85)', 'center', 600);
+  g.globalAlpha = a0;
+  // 健康游戏忠告
+  const hb = VH - G.safeBottom - 22;
+  text('抵制不良游戏，拒绝盗版游戏。注意自我保护，谨防受骗上当。', cx, hb - 16, 10.5, 'rgba(255,255,255,0.42)', 'center', 400);
+  text('适度游戏益脑，沉迷游戏伤身。合理安排时间，享受健康生活。', cx, hb, 10.5, 'rgba(255,255,255,0.42)', 'center', 400);
+  g.restore();
+}
+
 export function drawUI(dt, t) {
   UI.t = t;
   G.ctx.setTransform(G.DPR, 0, 0, G.DPR, 0, 0);
@@ -1787,6 +1871,7 @@ export function drawUI(dt, t) {
   drawTutorial(dt);
   if (UI.modal) drawModal();
   drawToast(dt);
+  drawBoot(dt, t);
 }
 
 export function initUI() {

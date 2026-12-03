@@ -9,15 +9,19 @@ import { isMini, loadImage } from './platform.js';
 
 export const ART = { on: false };
 const atlas = {};
-let ready = 0;
+let ready = 0, settled = 0, total = 0;
 
 const oldArt = !isMini && typeof location !== 'undefined' && /[?&]art=old/.test(location.search);
 if (!oldArt) {
   ART.on = true;
   for (const name of new Set([...Object.values(SPRITES), ...Object.values(WEAPON_SPRITES), ...Object.values(DECOR_SPRITES)].map(s => s.atlas))) {
-    atlas[name] = loadImage(`assets/sprites/${name}.png`, () => { ready++; });
+    total++;
+    atlas[name] = loadImage(`assets/sprites/${name}.png`, () => { ready++; settled++; }, () => { settled++; });
   }
 }
+
+/* 加载进度（失败的也算结束，失败时游戏退回代码绘制） */
+export function loadProgress() { return total ? settled / total : 1; }
 
 /* 有可用精灵就返回 { s, img }，否则 null（调用方退回代码绘制） */
 export function sprite(id) {

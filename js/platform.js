@@ -142,9 +142,10 @@ export function setupShare(title) {
 }
 
 /* 加载图片：浏览器用 Image，小游戏用 wx/tt.createImage；返回的对象都能直接 drawImage */
-export function loadImage(src, onload) {
+export function loadImage(src, onload, onerror) {
   const im = api ? api.createImage() : new Image();
   im.onload = () => onload && onload(im);
+  im.onerror = () => onerror && onerror(im);
   im.src = src;
   return im;
 }

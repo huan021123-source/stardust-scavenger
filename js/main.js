@@ -98,6 +98,7 @@ function musicTrack() {
 
 /* ---------------- 主循环 ---------------- */
 let last = now();
+let bootEl = !isMini && typeof document !== 'undefined' ? document.getElementById('boot') : null;
 function frame() {
   const t = now();
   trackPerf(t - last);
@@ -115,6 +116,7 @@ function frame() {
     console.error(err);
   }
   requestAnimationFrame(frame);
+  if (bootEl) { bootEl.remove(); bootEl = null; }                // 第一帧画好后移除网页占位加载页
 }
 
 loadSettings();

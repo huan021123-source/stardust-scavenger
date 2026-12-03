@@ -8,11 +8,20 @@
   html, body { margin: 0; height: 100%; background: #0d0918; overflow: hidden; touch-action: none;
     -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
   canvas { position: fixed; inset: 0; display: block; touch-action: none; }
+  /* 脚本下载完之前的占位加载页，和游戏内加载界面同色，游戏第一帧画出来后移除 */
+  #boot { position: fixed; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 40%, #2a1a52, #140d2b 55%, #0a0716); color: #fff1c4;
+    font: 900 clamp(32px, 15vw, 56px)/1 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; transition: opacity .3s; }
+  #boot b { text-shadow: 0 3px 0 #1a0f33, 0 0 24px rgba(255,195,92,.35); margin-top: -18vh; }
+  #boot i { margin-top: 28px; width: 34px; height: 34px; border-radius: 50%; border: 4px solid rgba(138,255,224,.2);
+    border-top-color: #8affe0; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
 </style>
 </head>
 <body>
 <!-- 浏览器版入口：和小游戏共用 js/ 下的全部代码，需要用本地服务器打开（见 README） -->
 <canvas id="game"></canvas>
+<div id="boot"><b>星屑拾荒者</b><i></i></div>
 <script type="module" src="js/main.js"></script>
 <script type="module">
   // 开发用：地址后加 ?sim 会加载数值平衡模拟器
