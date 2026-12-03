@@ -140,3 +140,11 @@ export function setupShare(title) {
   try { if (api.onShareAppMessage) api.onShareAppMessage(() => ({ title })); } catch (e) { /* ignore */ }
   try { if (api.onShareTimeline) api.onShareTimeline(() => ({ title })); } catch (e) { /* ignore */ }
 }
+
+/* 加载图片：浏览器用 Image，小游戏用 wx/tt.createImage；返回的对象都能直接 drawImage */
+export function loadImage(src, onload) {
+  const im = api ? api.createImage() : new Image();
+  im.onload = () => onload && onload(im);
+  im.src = src;
+  return im;
+}

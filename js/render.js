@@ -8,6 +8,7 @@ import { Sfx } from './audio.js';
 import { pauseGame } from './core.js';
 import { TAU, rand, clamp, mulberry32, rr, circ, ell } from './util.js';
 import { textStroke, region, isPressed, dustIcon, icon } from './ui-kit.js';
+import { sprite, frameIndex, drawFrame } from './sprites.js';
 
 let ctx = null, W = null, run = null;
 
@@ -392,7 +393,9 @@ function drawEnemy(e) {
   ctx.fillStyle = 'rgba(0,0,0,0.28)';
   ctx.beginPath(); ell(ctx, 0, r * 0.75, r * 0.95, r * 0.38); ctx.fill();
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  switch (e.type) {
+  const esp = sprite(e.type);
+  if (esp) drawFrame(ctx, esp, frameIndex(true, e.t, e.t * (e.type === 'brute' ? 8 : 13)), 0, 0, r * 0.021 * esp.s.o / 3, Math.cos(e.face) < 0, fl ? 0.7 : 0);
+  else switch (e.type) {
     case 'bomber': drawBomber(e, r, col, dark); break;
     case 'sniper': drawSniper(e, r, col, dark); break;
     case 'burrower': drawBurrower(e, r, col, dark); break;
@@ -874,6 +877,13 @@ function drawLegs(g, type, ch, moving, walk, t, baseA) {
 export function drawRobot(g, ch, o) {
   const baseA = g.globalAlpha;
   const face = o.face || 1, walk = o.walkT || 0, moving = !!o.moving, t = o.t || 0;
+  const sp = sprite(ch.id);
+  if (sp) {                                          // Blender 预渲染精灵：脚底对齐机器人原来的脚底 y≈17
+    g.fillStyle = 'rgba(0,0,0,0.28)';
+    g.beginPath(); ell(g, 0, 16, 15, 5); g.fill();
+    drawFrame(g, sp, frameIndex(moving, t, walk), 0, 17, 0.36, face < 0, o.hurt ? 0.55 : 0);
+    return;
+  }
   const [shape, legs, sx, sy] = BUILD[ch.id] || BUILD.rivet;
   const hover = legs === 'hover', tracks = legs === 'tracks';
   const bob = hover ? 2 + Math.sin(t * 3) * 2.5 : tracks ? (moving ? Math.sin(walk * 2) * 0.6 : 0) : moving ? Math.abs(Math.sin(walk)) * 3 : Math.sin(t * 3);
