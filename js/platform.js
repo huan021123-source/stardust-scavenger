@@ -84,7 +84,12 @@ export function onPointer(h) {
     return;
   }
   const c = mainCanvas;
+  // 下面的 preventDefault 会阻止页面拿到焦点：嵌在 iframe / 预览面板里时键盘就失灵了，所以手动聚焦
+  c.tabIndex = 0; c.style.outline = 'none';
+  const grab = () => { try { window.focus(); c.focus({ preventScroll: true }); } catch (err) { /* ignore */ } };
+  grab();
   c.addEventListener('pointerdown', e => {
+    grab();
     try { c.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     h.down(e.pointerId, e.clientX, e.clientY);
     e.preventDefault();
