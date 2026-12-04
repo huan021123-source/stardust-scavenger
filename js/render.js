@@ -229,7 +229,7 @@ export function render() {
   drawVortices();
   W.enemies.sort((a, b) => a.y - b.y);
   for (const e of W.enemies) drawEnemy(e);
-  if (!W.demo && run) { drawPlayer(); drawWeapons(); drawDrones(); }
+  if (!W.demo && run) { drawWeapons(true); drawPlayer(); drawWeapons(false); drawDrones(); }   // 身后的武器先画，被角色挡住
   ctx.globalCompositeOperation = 'lighter';
   drawBullets(); drawBeams(); drawParticles();
   ctx.globalCompositeOperation = 'source-over';
@@ -1357,8 +1357,9 @@ function drawPlayer() {
 }
 
 /* ---------------- 武器外观 ---------------- */
-function drawWeapons() {
+function drawWeapons(behind) {
   for (const w of run.weapons) {
+    if (!!w.behind !== behind) continue;
     const def = WEAPONS[w.id], tc = TIER_COLORS[w.tier];
     ctx.save();
     ctx.translate(w.bx, w.by);

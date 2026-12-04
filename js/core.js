@@ -994,14 +994,22 @@ function nearestEnemy(x, y, range) {
   return best;
 }
 
+/* 武器挂点（角度，0 = 右，90 = 下）：分布在身体两侧和斜下方，不压在头顶和正前方 */
+const WEAPON_SLOTS = {
+  1: [0], 2: [-10, 190], 3: [-20, 200, 90], 4: [-35, 215, 35, 145],
+  5: [-45, 225, 20, 160, 90], 6: [-50, 230, 10, 170, 62, 118],
+};
 function weaponPositions() {
   const n = run.weapons.length, p = W.player;
+  const slots = WEAPON_SLOTS[n] || null;
+  const cy = p.y - 3, rx = n > 4 ? 36 : 33, ry = n > 4 ? 27 : 24;   // 以身体中心为圆心的椭圆
   run.weapons.forEach((w, i) => {
-    const a = n === 1 ? 0 : -Math.PI / 2 + i * TAU / n;
-    const rad = n > 4 ? 30 : 27;
-    w.bx = p.x + Math.cos(a) * rad;
-    w.by = p.y + Math.sin(a) * rad * 0.85;
-    w.slotA = a;
+    const a = slots ? slots[i] * Math.PI / 180 : -Math.PI / 2 + (i + 0.5) * TAU / n;
+    w.bx = p.x + Math.cos(a) * rx;
+    w.by = cy + Math.sin(a) * ry;
+    w.behind = Math.sin(a) < -0.2;                          // 在身后上方：画在角色下面
+    const c = Math.cos(a), side = c > 0.15 ? 1 : c < -0.15 ? -1 : (p.face || 1);   // 正下方的挂点跟随角色朝向
+    w.slotA = Math.atan2(Math.sin(a) * 0.35, side * Math.max(Math.abs(c), 0.8));   // 空闲时朝左右水平伸出，略带斜度
   });
 }
 
