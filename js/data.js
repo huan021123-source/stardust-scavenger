@@ -348,14 +348,14 @@ export const ENEMIES = {
   bomber:   { name: '自爆虫',   hp: 6,    hpPer: 2.2, dmg: 4, dmgPer: 0.9,  spd: 118, r: 13, drop: 1,  color: '#c9663a', dark: '#4a1d0c', ai: 'bomber' },
   sniper:   { name: '狙击虫',   hp: 10,   hpPer: 2.8, dmg: 2, dmgPer: 0.55,  spd: 70,  r: 15, drop: 2,  color: '#8c6a55', dark: '#2c1d15', ai: 'sniper' },
   burrower: { name: '钻地虫',   hp: 14,   hpPer: 3.6, dmg: 3, dmgPer: 0.7,  spd: 150, r: 16, drop: 2,  color: '#8a6a4a', dark: '#33220f', ai: 'burrow', knockRes: 0.5 },
-  elite:    { name: '重甲虫卫', hp: 260,  hpPer: 70,  dmg: 3, dmgPer: 0.7,  spd: 70,  r: 40, drop: 25, color: '#8a3a30', dark: '#2e0f0b', ai: 'elite', knockRes: 1, bar: true, noDropScale: true },
-  mantis:   { name: '暗影螳螂', hp: 200,  hpPer: 55,  dmg: 3, dmgPer: 0.7,  spd: 75,  r: 34, drop: 25, color: '#a0683e', dark: '#33190c', ai: 'mantis', knockRes: 1, bar: true, noDropScale: true },
-  mortar:   { name: '炮击甲虫', hp: 220,  hpPer: 60,  dmg: 3, dmgPer: 0.7,  spd: 60,  r: 36, drop: 25, color: '#6e5a50', dark: '#221813', ai: 'mortar', knockRes: 1, bar: true, noDropScale: true },
-  brood:    { name: '育母虫',   hp: 300,  hpPer: 80,  dmg: 3, dmgPer: 0.7,  spd: 45,  r: 42, drop: 25, color: '#a85a50', dark: '#3a1510', ai: 'brood', knockRes: 1, bar: true, noDropScale: true },
-  jelly:    { name: '星核水母', hp: 230,  hpPer: 62,  dmg: 3, dmgPer: 0.7,  spd: 70,  r: 36, drop: 25, color: '#e0946a', dark: '#4a2014', ai: 'jelly', knockRes: 1, bar: true, noDropScale: true },
-  queen:    { name: '星屑虫后', hp: 6500, hpPer: 0,   dmg: 5, dmgPer: 0,    spd: 65,  r: 62, drop: 0,  color: '#a8383e', dark: '#33100f', ai: 'boss', knockRes: 1, bar: true, boss: true },
-  warden:   { name: '熔岩巨甲', hp: 7000, hpPer: 0,   dmg: 6, dmgPer: 0,    spd: 52,  r: 64, drop: 0,  color: '#7a3b2e', dark: '#2a0f0a', ai: 'warden', knockRes: 1, bar: true, boss: true },
-  carrier:  { name: '虫群母舰', hp: 5500, hpPer: 0,   dmg: 5, dmgPer: 0,    spd: 80,  r: 58, drop: 0,  color: '#8a6a48', dark: '#2a1c10', ai: 'carrier', knockRes: 1, bar: true, boss: true },
+  elite:    { name: '重甲虫卫', hp: 260,  hpPer: 70,  dmg: 3, dmgPer: 0.7,  spd: 70,  r: 40, drop: 25, color: '#d4a640', dark: '#3a2608', ai: 'elite', knockRes: 1, bar: true, noDropScale: true },
+  mantis:   { name: '暗影螳螂', hp: 200,  hpPer: 55,  dmg: 3, dmgPer: 0.7,  spd: 75,  r: 34, drop: 25, color: '#d4a640', dark: '#3a2608', ai: 'mantis', knockRes: 1, bar: true, noDropScale: true },
+  mortar:   { name: '炮击甲虫', hp: 220,  hpPer: 60,  dmg: 3, dmgPer: 0.7,  spd: 60,  r: 36, drop: 25, color: '#c8983c', dark: '#3a2608', ai: 'mortar', knockRes: 1, bar: true, noDropScale: true },
+  brood:    { name: '育母虫',   hp: 300,  hpPer: 80,  dmg: 3, dmgPer: 0.7,  spd: 45,  r: 42, drop: 25, color: '#d4a640', dark: '#3a2608', ai: 'brood', knockRes: 1, bar: true, noDropScale: true },
+  jelly:    { name: '星核水母', hp: 230,  hpPer: 62,  dmg: 3, dmgPer: 0.7,  spd: 70,  r: 36, drop: 25, color: '#f0c050', dark: '#3a2608', ai: 'jelly', knockRes: 1, bar: true, noDropScale: true },
+  queen:    { name: '星屑虫后', hp: 6500, hpPer: 0,   dmg: 5, dmgPer: 0,    spd: 65,  r: 62, drop: 0,  color: '#c02848', dark: '#1e0a10', ai: 'boss', knockRes: 1, bar: true, boss: true },
+  warden:   { name: '熔岩巨甲', hp: 7000, hpPer: 0,   dmg: 6, dmgPer: 0,    spd: 52,  r: 64, drop: 0,  color: '#d8402a', dark: '#140808', ai: 'warden', knockRes: 1, bar: true, boss: true },
+  carrier:  { name: '虫群母舰', hp: 5500, hpPer: 0,   dmg: 5, dmgPer: 0,    spd: 80,  r: 58, drop: 0,  color: '#c02848', dark: '#160a0e', ai: 'carrier', knockRes: 1, bar: true, boss: true },
 };
 
 /* 刷怪表：[类型, 权重, 从第几波开始出现] */
