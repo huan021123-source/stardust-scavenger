@@ -398,5 +398,5 @@ export function enemyHpMul(w) { const x = w - 1; return 1 + 0.02 * x + 0.01 * x 
 export function enemyDmgMul(w) { return 1 + 0.02 * (w - 1) + 0.004 * (w - 1) * (w - 1); } // 敌人伤害随波次加速成长
 export function enemySpdMul(w) { return 1 + 0.012 * (w - 1); }                       // 敌人每波略微变快
 export function priceMul(w) { return 1 + 0.15 * (w - 1) + 0.006 * (w - 1) * (w - 1); } // 商店价格随波次上涨
-export function dropRate(w) { return Math.max(0.35, Math.min(1, 1.05 - 0.035 * w)); }  // 普通敌人掉星屑的几率
+export function dropRate(w) { return Math.max(0.5, Math.min(1, 1.1 - 0.03 * w)); }      // 普通敌人掉星屑的几率（后期最低 50%）
 export function xpForLevel(lv) { return (lv + 3) * (lv + 3); }                      // 升到下一级所需经验

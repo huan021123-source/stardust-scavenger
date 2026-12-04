@@ -15,7 +15,7 @@ import { shuffle, tierVal, clamp, rr } from './util.js';
 import * as core from './core.js';
 import { drawRobot } from './render.js';
 import { sprite, frameIndex, drawFrame, loadProgress } from './sprites.js';
-import { C, font, region, button, text, measure, wrap, segLine, dustIcon, dustPill, drawGem, panel, overlay, icon, isPressed } from './ui-kit.js';
+import { C, font, region, button, text, textStroke, measure, wrap, segLine, dustIcon, dustPill, drawGem, panel, overlay, icon, isPressed } from './ui-kit.js';
 
 /* ---------------- 本地纪录 ---------------- */
 const REC_KEY = 'stardust-scavenger-v1';
@@ -1491,15 +1491,15 @@ function drawPause() {
     tag(run.endless ? `无尽 第 ${run.wave} 波` : `第 ${run.wave} / ${MAX_WAVE} 波`, C.soft);
     tag(`Lv.${run.level}`, C.gold);
     // 生命 / 经验
-    const bar = (yy, f, c1, c2, label) => {
-      g.fillStyle = c2; rr(g, tx, yy, tw, 10, 5); g.fill();
-      g.fillStyle = c1; rr(g, tx, yy, Math.max(10, tw * clamp(f, 0, 1)), 10, 5); g.fill();
-      text(label, tx + tw, yy - 7, 10, C.muted, 'right', 700);
+    const bar = (yy, f, c1, c2, label) => {                       // 数值写在条里面，不再挤在条和条之间
+      g.fillStyle = c2; rr(g, tx, yy, tw, 15, 7.5); g.fill();
+      g.fillStyle = c1; rr(g, tx, yy, Math.max(15, tw * clamp(f, 0, 1)), 15, 7.5); g.fill();
+      textStroke(label, tx + 8, yy + 8, 10.5, '#ffffff', 'left', 800, 3);
     };
     const hp = W && W.player ? W.player.hp : run.stats.maxHp;
-    bar(y + 66, hp / run.stats.maxHp, '#ff4d6d', '#4a1626', `生命 ${Math.max(0, Math.ceil(hp))}/${run.stats.maxHp}`);
+    bar(y + 59, hp / run.stats.maxHp, '#ff4d6d', '#4a1626', `生命 ${Math.max(0, Math.ceil(hp))}/${run.stats.maxHp}`);
     const need = xpForLevel(run.level);
-    bar(y + 88, (run.xp || 0) / need, '#56f0d2', '#123a36', `经验 ${Math.floor(run.xp || 0)}/${need}`);
+    bar(y + 80, (run.xp || 0) / need, '#56f0d2', '#123a36', `经验 ${Math.floor(run.xp || 0)}/${need}`);
   }
   y += hh + 10;
 

@@ -272,6 +272,7 @@ export function update(dt) {
   }
   updateMarkers(dt);
   if (!p.dead && !W.ending) { updateWeapons(dt); updateStructures(dt); }
+  else if (!p.dead) idleWeapons(dt);                       // 波次收尾：武器跟着角色走，只是不再攻击
   updateBullets(dt);
   updateEnemies(dt);
   updateEBullets(dt);
@@ -1011,6 +1012,14 @@ function weaponPositions() {
     const c = Math.cos(a), side = c > 0.15 ? 1 : c < -0.15 ? -1 : (p.face || 1);   // 正下方的挂点跟随角色朝向
     w.slotA = Math.atan2(Math.sin(a) * 0.35, side * Math.max(Math.abs(c), 0.8));   // 空闲时朝左右水平伸出，略带斜度
   });
+}
+
+function idleWeapons(dt) {
+  weaponPositions();
+  for (const w of run.weapons) {
+    w.atk = null; w.ext = 0; w.recoil = Math.max(0, w.recoil - dt * 6);
+    w.aim = lerpAngle(w.aim, w.slotA, Math.min(1, dt * 5));
+  }
 }
 
 function updateWeapons(dt) {
