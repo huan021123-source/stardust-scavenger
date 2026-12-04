@@ -231,7 +231,7 @@ export function render() {
   for (const e of W.enemies) drawEnemy(e);
   if (!W.demo && run) { drawWeapons(true); drawPlayer(); drawWeapons(false); drawDrones(); }   // 身后的武器先画，被角色挡住
   ctx.globalCompositeOperation = 'lighter';
-  drawBullets(); drawBeams(); drawParticles();
+  drawBullets(); drawBeams(); drawParticles(); drawHealOrbs();
   ctx.globalCompositeOperation = 'source-over';
   drawEBullets();
   drawRings();
@@ -399,19 +399,17 @@ function drawMines() {
   }
 }
 
-/* 回复塔：绿色范围圈 + 十字灯柱；玩家在圈内时圈变亮 */
+/* 回复塔：十字灯柱；脚下一个小光圈，发射时晶体闪一下（射程很大，不再画范围圈） */
 function drawHealers() {
   if (!W.healers) return;
   for (const h of W.healers) {
-    const R = 130, on = h.active;
-    ctx.globalAlpha = on ? 0.13 : 0.06; ctx.fillStyle = '#7CFFB2'; circ(ctx, h.x, h.y, R); ctx.fill();
-    ctx.globalAlpha = on ? 0.7 : 0.35; ctx.strokeStyle = '#7CFFB2'; ctx.lineWidth = 2;
-    ctx.setLineDash([10, 8]); ctx.lineDashOffset = -h.t * 20;
-    circ(ctx, h.x, h.y, R); ctx.stroke();
-    ctx.setLineDash([]);
-    if (h.pulse > 0) {
-      ctx.globalAlpha = h.pulse * 1.4; ctx.lineWidth = 4;
-      circ(ctx, h.x, h.y, 20 + (0.5 - h.pulse) * 200); ctx.stroke();
+    const on = h.active;
+    ctx.globalAlpha = on ? 0.5 : 0.25; ctx.strokeStyle = '#7CFFB2'; ctx.lineWidth = 2;
+    ctx.beginPath(); ell(ctx, h.x, h.y + 12, 22, 8); ctx.stroke();
+    if (h.pulse > 0) {                                        // 发射：脚下扩散一圈
+      ctx.globalAlpha = h.pulse / 0.35 * 0.8; ctx.lineWidth = 3;
+      const k = 1 - h.pulse / 0.35;
+      ctx.beginPath(); ell(ctx, h.x, h.y + 12, 22 + k * 26, 8 + k * 9); ctx.stroke();
     }
     ctx.globalAlpha = 1;
     const hs = sprite('healer');
@@ -420,7 +418,7 @@ function drawHealers() {
       drawFrame(ctx, hs, frameIndex(true, h.t, h.t * 4), h.x, h.y + 12, PROP_SC, false, 0);
       if (!G.fxLevel) {                            // 十字晶体的光晕，站在圈里时更亮
         ctx.globalCompositeOperation = 'lighter';
-        glow(h.x, h.y - 26, on ? 22 : 15, '#7CFFB2', (on ? 0.6 : 0.3) + Math.sin(h.t * 4) * 0.1);
+        glow(h.x, h.y - 26, (on ? 22 : 15) + h.pulse * 40, '#7CFFB2', Math.min(1, (on ? 0.6 : 0.3) + Math.sin(h.t * 4) * 0.1 + h.pulse * 2));
         ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
       }
       continue;
@@ -1647,6 +1645,23 @@ function drawBullets() {
 }
 
 /* 敌人子弹：酸液球 —— 外发光 + 深色描边 + 本体 + 高光，和 3D 敌人的卡通质感一致 */
+/* 治疗弹：绿色光球 + 白色十字 + 拖尾（和敌人子弹的样子完全不同，避免误躲） */
+function drawHealOrbs() {
+  const os = W.healOrbs; if (!os || !os.length) return;
+  for (const o of os) {
+    const l = Math.hypot(o.vx, o.vy) || 1, tx = -o.vx / l, ty = -o.vy / l;
+    for (let k = 1; k <= 4; k++) glow(o.x + tx * k * 7, o.y + ty * k * 7, 12 - k * 2, '#7CFFB2', 0.5 - k * 0.1);
+    glow(o.x, o.y, 24, '#7CFFB2', 0.9);
+  }
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  for (const o of os) {
+    ctx.fillStyle = '#0f3d2a'; circ(ctx, o.x, o.y, 9.5); ctx.fill();
+    ctx.fillStyle = '#2fd07f'; circ(ctx, o.x, o.y, 8); ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(o.x - 1.7, o.y - 5.2, 3.4, 10.4); ctx.fillRect(o.x - 5.2, o.y - 1.7, 10.4, 3.4);
+  }
+  ctx.globalCompositeOperation = 'lighter';
+}
+
 /* 敌人子弹：必须一眼看清——深色粗描边 + 亮色弹体 + 白热芯 + 一圈光晕，比判定略大一点 */
 function drawEBullets() {
   const pulse = 1 + 0.12 * Math.sin((W.time || 0) * 14);

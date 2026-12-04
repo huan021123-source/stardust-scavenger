@@ -324,7 +324,7 @@ export const ITEMS = {
   midas:     { name: '点金手', rarity: 4, price: 90, mods: { harvest: 25 }, special: { doubleDrop: 2 }, max: 1, desc: '敌人有 20% 几率掉落双倍星屑' },
 
   /* ---- 回复塔：普通商店道具 ---- */
-  healtower: { name: '回复塔', rarity: 2, price: 32, mods: { engineering: 1 }, special: { healTower: 1 }, max: 3, desc: '每波开始时在附近部署一座回复塔：站在绿圈里每 2 秒回复生命（随工程学提升）' },
+  healtower: { name: '回复塔', rarity: 2, price: 32, mods: { engineering: 1 }, special: { healTower: 1 }, max: 3, desc: '每波开始时在附近部署一座回复塔：你在射程内时，每 2.4 秒向你发射一颗治疗弹（回复量随工程学提升）' },
 
   /* ---- 需要解锁的强力道具：收益大，代价也大 ---- */
   overdrive: { name: '超载核心', rarity: 4, price: 120, mods: { atkSpd: 40, dmgPct: 20 }, special: { hpDrain: 1 }, max: 1, desc: '每 3 秒流失 1 点生命（不会因此死亡）' },

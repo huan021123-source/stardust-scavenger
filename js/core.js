@@ -181,7 +181,7 @@ export function startWave() {
       dead: false, lastSteal: -1, hurtT: 0,
     },
     enemies: [], newEnemies: [], bullets: [], ebullets: [], pickups: [], markers: [], hazards: [],
-    particles: [], texts: [], rings: [], beams: [], turrets: [], healers: [], vortices: [], mines: [], boomQ: [],
+    particles: [], texts: [], rings: [], beams: [], turrets: [], healers: [], healOrbs: [], vortices: [], mines: [], boomQ: [],
     freezeT: 12, drainT: 3,
     waveKills: 0, mineT: 1.5, droneAng: 0, dronePos: [], shake: 0, lastVib: -9,
     eliteTypes: elites,
@@ -205,7 +205,7 @@ function beginWaveEnd() {
   W.ending = true; W.endT = 1.3; W.timer = 0;
   for (const e of W.enemies) if (!e.dead) { e.dead = true; burst(e.x, e.y, e.d.color, 6, 120); }
   W.enemies.length = 0; W.newEnemies.length = 0; W.markers.length = 0;
-  W.ebullets.length = 0; W.bullets.length = 0; W.hazards.length = 0;
+  W.ebullets.length = 0; W.bullets.length = 0; W.hazards.length = 0; if (W.healOrbs) W.healOrbs.length = 0;
   W.banner = { text: `第 ${run.wave} 波 完成！`, sub: '', t: 1.4 };
   Sfx.play('waveEnd', 0);
 }
@@ -1312,11 +1312,12 @@ function placeTurret() {
   });
 }
 
-/* 回复塔：玩家站在绿圈里每 2 秒回血，回复量随工程学提升 */
-export const HEAL_R = 130;
+/* 回复塔：玩家在射程内时，每 2.4 秒向玩家发射一颗追踪治疗弹，命中回血（回复量随工程学提升） */
+export const HEAL_R = 340;
+const HEAL_CD = 2.4;
 function placeHealer() {
   const p = W.player, a = rand(0, TAU), dd = rand(60, 120);
-  W.healers.push({ x: clamp(p.x + Math.cos(a) * dd, 50, ARENA.w - 50), y: clamp(p.y + Math.sin(a) * dd, 50, ARENA.h - 50), cd: 2, t: 0, pulse: 0, active: false });
+  W.healers.push({ x: clamp(p.x + Math.cos(a) * dd, 50, ARENA.w - 50), y: clamp(p.y + Math.sin(a) * dd, 50, ARENA.h - 50), cd: 1, t: 0, pulse: 0, active: false, aim: -Math.PI / 2 });
 }
 export function healerAmount() { return 2 + Math.floor(Math.max(0, run.stats.engineering) * 0.3); }
 
@@ -1325,14 +1326,31 @@ function updateStructures(dt) {
   updateVortices(dt);
   for (const h of W.healers) {
     h.t += dt; h.pulse = Math.max(0, h.pulse - dt);
-    h.active = d2(h.x, h.y, p.x, p.y) < HEAL_R * HEAL_R;
-    if (!h.active) { h.cd = 2; continue; }
+    h.active = !p.dead && d2(h.x, h.y, p.x, p.y) < HEAL_R * HEAL_R;
+    if (h.active) h.aim = Math.atan2(p.y - (h.y - 26), p.x - h.x);
     h.cd -= dt;
-    if (h.cd <= 0) {
-      h.cd = 2;
-      if (p.hp < run.stats.maxHp) { heal(healerAmount()); h.pulse = 0.5; }
+    if (h.cd <= 0 && h.active && p.hp < run.stats.maxHp) {     // 满血时不浪费
+      h.cd = HEAL_CD; h.pulse = 0.35;
+      const sx = h.x + Math.cos(h.aim) * 10, sy = h.y - 26 + Math.sin(h.aim) * 10;
+      W.healOrbs.push({ x: sx, y: sy, vx: Math.cos(h.aim) * 160, vy: Math.sin(h.aim) * 160 - 120, amt: healerAmount(), t: 0 });
+    } else if (h.cd < 0) h.cd = 0;
+  }
+  // 治疗弹：先向上抛出，再加速追向玩家，碰到就回血
+  for (const o of W.healOrbs) {
+    o.t += dt;
+    const dx = p.x - o.x, dy = p.y - 8 - o.y, l = Math.hypot(dx, dy) || 1;
+    const sp2 = 160 + o.t * 900, k = Math.min(1, dt * (3 + o.t * 10));
+    o.vx += (dx / l * sp2 - o.vx) * k; o.vy += (dy / l * sp2 - o.vy) * k;
+    o.x += o.vx * dt; o.y += o.vy * dt;
+    if (l < p.r + 8 || o.t > 4) {
+      o.done = true;
+      if (!p.dead && l < p.r + 30) {
+        heal(o.amt); Sfx.play('heal', 0.1);
+        W.rings.push({ x: p.x, y: p.y - 6, r: 10, maxR: 34, life: 0.3, max: 0.3, color: '#7CFFB2', width: 3 });
+      }
     }
   }
+  if (W.healOrbs.length) W.healOrbs = W.healOrbs.filter(o => !o.done);
   if (sp.freeze) {                // 时停怀表
     W.freezeT -= dt;
     if (W.freezeT <= 0) {
