@@ -19,9 +19,9 @@ export const TIER_NAMES = ['普通', '稀有', '史诗', '传说'];
 export const TIER_ROMAN = ['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ'];
 
 export const DIFFICULTIES = {
-  easy:   { name: '轻松', hp: 0.65, dmg: 0.6, rate: 0.8, desc: '敌人更脆弱，适合熟悉玩法' },
-  normal: { name: '标准', hp: 1.0,  dmg: 1.0, rate: 1.0,  desc: '推荐的平衡体验' },
-  hard:   { name: '噩梦', hp: 1.25, dmg: 1.3, rate: 1.1, desc: '敌人更多更强，考验构筑' },
+  easy:   { name: '轻松', hp: 0.6,  dmg: 0.5, rate: 0.75, desc: '敌人更脆弱，适合熟悉玩法' },
+  normal: { name: '标准', hp: 0.88, dmg: 0.8, rate: 0.9,  desc: '推荐的平衡体验' },
+  hard:   { name: '噩梦', hp: 1.12, dmg: 1.1, rate: 1.0, desc: '敌人更多更强，考验构筑' },
 };
 
 /* ---------------- 属性 ---------------- */

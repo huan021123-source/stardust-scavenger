@@ -1457,7 +1457,8 @@ function drawPause() {
   let y = l.top + 22;
   bigTitle('已暂停', l.cx, y, 28, ['#ffffff', '#cfe0ff', '#8fa8ff']);
   y += 28;
-  const twoCol = l.wide;                                          // 宽屏：左边信息、右边按钮
+  const twoCol = l.wide && G.VW > G.VH * 1.05;                     // 横屏：左边信息、右边按钮
+  if (!twoCol && l.LW > 560) l = { ...l, LW: 560, x0: l.cx - 280 };  // 竖屏的宽窗口：单栏居中，别拉得太宽
   const bw = twoCol ? 280 : Math.min(300, l.LW);
   const bx = twoCol ? l.x0 + l.LW - bw : l.cx - bw / 2;
   const btnTop = twoCol ? Math.max(y, (y + l.bottom) / 2 - (5 * 52 - 8) / 2) : l.bottom - 5 * 52 + 8;
@@ -1529,7 +1530,7 @@ function drawPause() {
     drawBuild({ ...l, x0: l.x0 + 10, LW: l.LW - 20 }, y + 24, ph - 30);
   }
 
-  let by = btnTop;
+  let by = twoCol ? btnTop : Math.min(btnTop, y + (ph > 80 ? ph : 0) + 18);   // 竖屏高窗口：按钮紧跟在构筑下面
   button('p-resume', bx, by, bw, 46, '继续游戏', { kind: 'primary', size: 17 }, () => core.resumeGame()); by += 52;
   {
     const hw = (bw - 8) / 2;

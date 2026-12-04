@@ -57,7 +57,7 @@ function buildGround(g, AW, AH, R, area) {
     g.fillStyle = pg; g.fillRect(x - r, y - r, r * 2, r * 2);
   }
   // 卡通分色地块：凸起的台地（亮面 + 下沿暗边 + 上沿高光）和凹下的洼地
-  for (let i = 0; i < 16 * area; i++) {
+  for (let i = 0; i < 9 * area; i++) {
     const x = R() * AW, y = R() * AH, r = 60 + R() * 110, seed = R() * 1e9;
     const raised = R() < 0.6;
     const Rb = () => mulberry32(seed | 0);
@@ -82,7 +82,7 @@ function buildGround(g, AW, AH, R, area) {
   }
   // 裂缝：折线 + 分叉，下方一道浅色描边制造刻痕感
   g.lineCap = 'round'; g.lineJoin = 'round';
-  for (let i = 0; i < 14 * area; i++) {
+  for (let i = 0; i < 6 * area; i++) {
     let x = R() * AW, y = R() * AH, a = R() * TAU;
     const pts = [[x, y]];
     for (let k = 0; k < 5 + R() * 4; k++) { a += (R() - 0.5) * 1.1; const l = 10 + R() * 18; x += Math.cos(a) * l; y += Math.sin(a) * l * 0.7; pts.push([x, y]); }
@@ -96,7 +96,7 @@ function buildGround(g, AW, AH, R, area) {
     g.lineWidth = 1.1; g.stroke();
   }
   // 小碎石（描边 + 顶部高光，和精灵的画风一致）
-  for (let i = 0; i < 70 * area; i++) {
+  for (let i = 0; i < 30 * area; i++) {
     const x = R() * AW, y = R() * AH, r = 2 + R() * 3.5;
     g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); ell(g, x + 1, y + r * 0.6, r * 1.1, r * 0.45); g.fill();
     g.fillStyle = R() < 0.5 ? '#4a3f68' : '#5b4f7d'; g.strokeStyle = '#1a1428'; g.lineWidth = 1;
@@ -116,27 +116,30 @@ function buildGround(g, AW, AH, R, area) {
     }
     return out;
   };
-  const craters = place(['crater1', 'crater2'], Math.round(5 * area), 70, 1.25, 1.65);
+  // 数量刻意偏少：背景只做点缀，别和敌人、子弹抢视线
+  const craters = place(['crater1', 'crater2'], Math.round(3 * area), 70, 1.25, 1.65);
   const items = [
-    ...place(['crys1', 'crys2'], Math.round(9 * area), 34, 1.15, 1.6),
-    ...place(['rock1', 'rock2', 'rock3'], Math.round(16 * area), 30, 1.05, 1.7),
-    ...place(['scrap1', 'scrap2'], Math.round(5 * area), 34, 1.2, 1.5),
-    ...place(['mush'], Math.round(5 * area), 26, 1.15, 1.5),
-    ...place(['tuft'], Math.round(26 * area), 14, 1.0, 1.5),
+    ...place(['crys1', 'crys2'], Math.round(3 * area), 34, 1.1, 1.4),
+    ...place(['rock1', 'rock2', 'rock3'], Math.round(7 * area), 30, 1.0, 1.5),
+    ...place(['scrap1', 'scrap2'], Math.round(2 * area), 34, 1.1, 1.4),
+    ...place(['mush'], Math.round(2 * area), 26, 1.1, 1.4),
+    ...place(['tuft'], Math.round(10 * area), 14, 1.0, 1.4),
   ].sort((a, b) => a.y - b.y);
   for (const it of craters) drawDecor(g, decorSprite(it.id), it.x, it.y, it.sc, it.flip);
   const GLOW = { crys1: 'rgba(167,124,240,', crys2: 'rgba(224,90,166,', mush: 'rgba(255,138,61,' };
   for (const it of items) {
     const sp = decorSprite(it.id), w = sp.s.w * sp.s.u * it.sc;
     const gc = GLOW[it.id];
-    if (gc) {                                     // 晶簇 / 蘑菇脚下的光
-      const r = w * 1.1, gl = g.createRadialGradient(it.x, it.y, 0, it.x, it.y, r);
-      gl.addColorStop(0, gc + '0.22)'); gl.addColorStop(1, gc + '0)');
+    if (gc) {                                     // 晶簇 / 蘑菇脚下的光（很淡）
+      const r = w * 0.9, gl = g.createRadialGradient(it.x, it.y, 0, it.x, it.y, r);
+      gl.addColorStop(0, gc + '0.07)'); gl.addColorStop(1, gc + '0)');
       g.fillStyle = gl; g.fillRect(it.x - r, it.y - r, r * 2, r * 2);
     }
     if (it.id !== 'tuft') { g.fillStyle = 'rgba(5,2,12,0.35)'; g.beginPath(); ell(g, it.x + 2, it.y + 1, w * 0.4, w * 0.15); g.fill(); }
     drawDecor(g, sp, it.x, it.y, it.sc, it.flip);
   }
+  // 整体压暗、降饱和：让背景退后，敌人和子弹更醒目
+  g.fillStyle = 'rgba(24,19,36,0.42)'; g.fillRect(0, 0, AW, AH);
 }
 
 /* ---------------- 旧地面（?art=old，或装饰图集还没加载完） ---------------- */
@@ -1643,16 +1646,17 @@ function drawBullets() {
 }
 
 /* 敌人子弹：酸液球 —— 外发光 + 深色描边 + 本体 + 高光，和 3D 敌人的卡通质感一致 */
+/* 敌人子弹：必须一眼看清——深色粗描边 + 亮色弹体 + 白热芯 + 一圈光晕，比判定略大一点 */
 function drawEBullets() {
-  if (!G.fxLevel) {
-    ctx.globalCompositeOperation = 'lighter';
-    for (const b of W.ebullets) glow(b.x, b.y, b.r * 2.6, b.color, 0.5);
-    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-  }
+  const pulse = 1 + 0.12 * Math.sin((W.time || 0) * 14);
+  ctx.globalCompositeOperation = 'lighter';
+  for (const b of W.ebullets) glow(b.x, b.y, b.r * 3.4 * pulse, b.color, G.fxLevel ? 0.45 : 0.75);
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
   for (const b of W.ebullets) {
-    ctx.fillStyle = darken(b.color, 0.4); circ(ctx, b.x, b.y, b.r * 1.08); ctx.fill();
-    ctx.fillStyle = b.color; circ(ctx, b.x - b.r * 0.06, b.y - b.r * 0.06, b.r * 0.9); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.85)'; circ(ctx, b.x - b.r * 0.35, b.y - b.r * 0.35, b.r * 0.3); ctx.fill();
+    const r = b.r * 1.15;
+    ctx.fillStyle = '#12081e'; circ(ctx, b.x, b.y, r + 2.2); ctx.fill();
+    ctx.fillStyle = b.color; circ(ctx, b.x, b.y, r); ctx.fill();
+    ctx.fillStyle = '#fffbea'; circ(ctx, b.x, b.y, r * 0.55); ctx.fill();
   }
 }
 
@@ -1868,8 +1872,15 @@ function drawHUD() {
     gr.addColorStop(0, ch.color + 'aa'); gr.addColorStop(1, '#1a1430');
     ctx.fillStyle = gr; circ(ctx, pcx, pcy, pr); ctx.fill();
     ctx.save(); circ(ctx, pcx, pcy, pr - 1); ctx.clip();
-    ctx.translate(pcx, pcy + 14); ctx.scale(0.95, 0.95);
-    drawRobot(ctx, ch, { face: 1, t: W.time, hurt: p.hurtT > 0 });
+    const sp = sprite(ch.id);
+    if (sp) {                                                     // 精灵：按图像实际边框居中，取头部 + 上半身
+      const S = sp.s, hgt = pr * 1.75, sc = hgt / S.h * S.k, k = sc / S.k;
+      const ox = pcx - (S.w / 2 - S.ax) * k, oy = pcy + hgt * 0.06 - (S.h / 2 - S.ay) * k;   // 整个角色放进圆里，略微偏下
+      drawFrame(ctx, sp, frameIndex(false, W.time, 0), ox, oy, sc, false, p.hurtT > 0 ? 0.55 : 0);
+    } else {
+      ctx.translate(pcx, pcy + 14); ctx.scale(0.95, 0.95);
+      drawRobot(ctx, ch, { face: 1, t: W.time, hurt: p.hurtT > 0 });
+    }
     ctx.restore();
     ctx.lineWidth = 2.5; ctx.strokeStyle = low ? `rgba(255,77,109,${0.6 + 0.4 * Math.sin(W.time * 10)})` : ch.color; circ(ctx, pcx, pcy, pr); ctx.stroke();
     // 等级徽章（头像右下）
