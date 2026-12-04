@@ -5,10 +5,10 @@
  * ========================================================= */
 
 /* 战场尺寸：竖屏用竖长战场，横屏（电脑网页）用横向战场 */
-export const ARENA = { w: 1000, h: 1500 };
+export const ARENA = { w: 1300, h: 1950 };
 export function setArenaForScreen(vw, vh) {
-  if (vh >= vw) { ARENA.w = 1000; ARENA.h = 1500; }
-  else { ARENA.w = 1600; ARENA.h = 1050; }
+  if (vh >= vw) { ARENA.w = 1300; ARENA.h = 1950; }
+  else { ARENA.w = 2100; ARENA.h = 1380; }
 }
 
 export const MAX_WAVE = 20;

@@ -1599,8 +1599,8 @@ export function updateDemo(dt) {
   W.time += dt;
   const t = W.time * 0.25;
   const portrait = ARENA.h > ARENA.w;
-  W.tx = ARENA.w / 2 + Math.sin(t) * (portrait ? 250 : 420);
-  W.ty = ARENA.h / 2 + Math.sin(t * 1.7) * (portrait ? 420 : 260);
+  W.tx = ARENA.w / 2 + Math.sin(t) * (portrait ? 330 : 550);
+  W.ty = ARENA.h / 2 + Math.sin(t * 1.7) * (portrait ? 550 : 340);
   for (const e of W.enemies) {
     e.t += dt;
     const gx = W.tx + e.ox, gy = W.ty + e.oy;
