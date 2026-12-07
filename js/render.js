@@ -19,8 +19,9 @@ const STARS = Array.from({ length: 140 }, () => ({ x: Math.random(), y: Math.ran
 const DECOR_IDS = ['rock1', 'rock2', 'rock3', 'crys1', 'crys2', 'scrap1', 'scrap2', 'mush', 'tuft', 'crater1', 'crater2'];
 function decorReady() { return ART.on && DECOR_IDS.every(id => decorSprite(id)); }
 
+function arenaScale() { return isMini || G.fxLevel ? 1 : 1.5; }   // 地面背景的分辨率：低画质 / 小游戏用 1 倍，省一半以上内存
 function buildArena() {
-  const S = isMini ? 1 : 1.5;
+  const S = arenaScale();
   const c = createOffscreenCanvas(ARENA.w * S, ARENA.h * S);
   const g = c.getContext('2d');
   g.scale(S, S);
@@ -30,7 +31,7 @@ function buildArena() {
   const ok = decorReady();
   if (ok) buildGround(g, AW, AH, R, area); else buildGroundOld(g, AW, AH, R, area);
   arenaCanvas = c;
-  arenaKey = AW + 'x' + AH + (ok ? '+d' : '');
+  arenaKey = AW + 'x' + AH + '@' + S + '|' + (ok ? '+d' : '');
 }
 
 /* ---------------- 新地面：卡通分色的地块 + 裂缝 + 碎石，再印上 Blender 渲染的装饰物 ---------------- */
@@ -313,7 +314,7 @@ function drawStars() {
 }
 
 function drawArena() {
-  if (!arenaCanvas || !arenaKey.startsWith(ARENA.w + 'x' + ARENA.h) || (!arenaKey.endsWith('+d') && decorReady())) buildArena();
+  if (!arenaCanvas || !arenaKey.startsWith(ARENA.w + 'x' + ARENA.h + '@' + arenaScale() + '|') || (!arenaKey.endsWith('+d') && decorReady())) buildArena();
   ctx.drawImage(arenaCanvas, 0, 0, ARENA.w, ARENA.h);
   ctx.lineWidth = 14; ctx.strokeStyle = 'rgba(86,240,210,0.07)';
   ctx.strokeRect(-7, -7, ARENA.w + 14, ARENA.h + 14);
