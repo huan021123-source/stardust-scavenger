@@ -272,7 +272,7 @@ export function update(dt) {
   }
   updateMarkers(dt);
   if (!p.dead && !W.ending) { updateWeapons(dt); updateStructures(dt); }
-  else if (!p.dead) idleWeapons(dt);                       // 波次收尾：武器跟着角色走，只是不再攻击
+  else if (!p.dead) idleWeapons(dt);                       // 波次收尾：武器和环绕无人机跟着角色走，只是不再攻击
   updateBullets(dt);
   updateEnemies(dt);
   updateEBullets(dt);
@@ -1015,6 +1015,7 @@ function weaponPositions() {
 }
 
 function idleWeapons(dt) {
+  updateDrones(dt, false);
   weaponPositions();
   for (const w of run.weapons) {
     w.atk = null; w.ext = 0; w.recoil = Math.max(0, w.recoil - dt * 6);
@@ -1410,7 +1411,12 @@ function updateStructures(dt) {
     }
   }
   W.mines = W.mines.filter(m => !m.dead);
-  const n = sp.drone || 0;
+  updateDrones(dt, true);
+}
+
+/* 环绕无人机：围着角色转；attack = false 时（波次收尾）只跟着角色转，不造成伤害 */
+function updateDrones(dt, attack) {
+  const p = W.player, n = run.special.drone || 0;
   W.dronePos.length = 0;
   if (n) {
     W.droneAng += dt * 2.6;
@@ -1419,7 +1425,7 @@ function updateStructures(dt) {
       const a = W.droneAng + i * TAU / n;
       const x = p.x + Math.cos(a) * 80, y = p.y + Math.sin(a) * 80;
       W.dronePos.push({ x, y, a });
-      for (const e of W.enemies) {
+      if (attack) for (const e of W.enemies) {
         if (e.dead || e.hidden) continue;
         const lim = e.r + 11;
         if (d2(x, y, e.x, e.y) < lim * lim && W.time - (e.droneT || -9) > 0.4) {
