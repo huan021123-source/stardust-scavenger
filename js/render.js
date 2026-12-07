@@ -1812,33 +1812,55 @@ function drawTexts() {
   ctx.globalAlpha = 1;
 }
 
-/* ---------------- 屏幕外提示：精英 / 首领在画面外时，边缘显示箭头 ---------------- */
+/* ---------------- 屏幕外提示：精英 / 首领在画面外时，边缘显示「头像徽章 + 箭头」 ----------------
+ * 颜色和敌人外圈描边一致：精英金色、Boss 红色；徽章里是这只敌人的缩略图，越近越大越亮 */
+const OFF_COL = { elite: '#ffc846', boss: '#ff3850' };
 function drawOffscreen() {
-  const Z = G.ZOOM, VW = G.VW, VH = G.VH;
+  const Z = G.ZOOM, VW = G.VW, VH = G.VH, p = W.player;
   const list = [];
-  for (const e of W.enemies) if (e.d.bar && !e.dead) list.push({ x: e.x, y: e.y, c: e.d.boss ? '#ff6bd6' : '#ffd740' });
-  for (const m of W.markers) if (ENEMIES[m.type].bar) list.push({ x: m.x, y: m.y, c: '#ffd740' });
+  for (const e of W.enemies) if (e.d.bar && !e.dead && !e.hidden) list.push({ x: e.x, y: e.y, type: e.type, boss: !!e.d.boss });
+  for (const m of W.markers) if (ENEMIES[m.type].bar) list.push({ x: m.x, y: m.y, type: m.type, boss: !!ENEMIES[m.type].boss, spawning: true });
   if (!list.length) return;
   const bars = Math.min(2, W.enemies.filter(e => e.d.bar && !e.dead).length);
-  const top = (G.hudBottom || 0) + 26 + bars * 30, mg = 20, bottom = VH - mg - G.safeBottom;
+  const top = (G.hudBottom || 0) + 26 + bars * 30, bottom = VH - 20 - G.safeBottom;
+  const reach = Math.hypot(VW, VH) / Z;                            // 一屏对角线的世界距离，用来衡量「远近」
   for (const it of list) {
     const sx = (it.x - G.cam.x) * Z + VW / 2, sy = (it.y - G.cam.y) * Z + VH / 2;
-    if (sx >= mg && sx <= VW - mg && sy >= top && sy <= bottom) continue;
+    const R = it.boss ? 19 : 16, pad = R + 16;                     // 徽章半径 + 箭头长度，整块都留在屏幕里
+    if (sx >= 8 && sx <= VW - 8 && sy >= top - 8 && sy <= bottom + 8) continue;
     const cx = VW / 2, cy = (top + bottom) / 2;
     const dx = sx - cx, dy = sy - cy;
-    const kx = Math.abs(dx) > 1e-6 ? (VW / 2 - mg) / Math.abs(dx) : Infinity;
-    const ky = Math.abs(dy) > 1e-6 ? (dy < 0 ? cy - top : bottom - cy) / Math.abs(dy) : Infinity;
+    const kx = Math.abs(dx) > 1e-6 ? (VW / 2 - pad) / Math.abs(dx) : Infinity;
+    const ky = Math.abs(dy) > 1e-6 ? ((bottom - top) / 2 - pad + 10) / Math.abs(dy) : Infinity;
     const k = Math.min(kx, ky);
     const ax = cx + dx * k, ay = cy + dy * k, a = Math.atan2(dy, dx);
+    const near = clamp(1 - (Math.hypot(it.x - p.x, it.y - p.y) - reach * 0.5) / reach, 0, 1);   // 0 = 很远，1 = 就在画面边上
+    const s = 0.85 + 0.25 * near, col = it.boss ? OFF_COL.boss : OFF_COL.elite;
+    const pulse = 0.5 + 0.5 * Math.sin(W.time * (it.boss ? 7 : 5));
     ctx.save();
-    ctx.translate(ax, ay); ctx.rotate(a);
-    ctx.globalAlpha = 0.65 + 0.35 * Math.sin(W.time * 8);
-    ctx.fillStyle = it.c;
-    ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-8, -11); ctx.lineTo(-3, 0); ctx.lineTo(-8, 11); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = 'rgba(12,7,22,0.8)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.translate(ax, ay); ctx.scale(s, s);
+    ctx.globalAlpha = 0.75 + 0.25 * near;
+    // 指向敌人的箭头（徽章外侧）
+    ctx.save(); ctx.rotate(a);
+    ctx.fillStyle = col; ctx.strokeStyle = 'rgba(12,7,22,0.85)'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(R + 11 + pulse * 3, 0); ctx.lineTo(R - 1, -8); ctx.lineTo(R - 1, 8); ctx.closePath(); ctx.stroke(); ctx.fill();
     ctx.restore();
-    const ph = (W.time * 1.5) % 1;                                // 向外扩散的提示圈
-    ctx.globalAlpha = 0.5 * (1 - ph); ctx.strokeStyle = it.c; ctx.lineWidth = 2; circ(ctx, ax, ay, 10 + ph * 16); ctx.stroke();
+    // 徽章：深色底 + 彩色圈 + 敌人缩略图
+    ctx.fillStyle = 'rgba(14,9,26,0.88)'; circ(ctx, 0, 0, R); ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = col; circ(ctx, 0, 0, R); ctx.stroke();
+    const sp = sprite(it.type);
+    if (sp) {
+      const S = sp.s, [fx, fy] = S.f[0], d = R * 1.6, q = d / Math.max(S.w, S.h);
+      ctx.save(); circ(ctx, 0, 0, R - 1.5); ctx.clip();
+      if (it.spawning) ctx.globalAlpha *= 0.55;                    // 还在刷出预警中：半透明
+      ctx.drawImage(sp.img, fx, fy, S.w, S.h, -S.w * q / 2, -S.h * q / 2, S.w * q, S.h * q);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = col; circ(ctx, 0, 0, R * 0.45); ctx.fill();
+    }
+    ctx.restore();
+    const ph = (W.time * (it.boss ? 1.6 : 1.2)) % 1;              // 向外扩散的提示圈
+    ctx.globalAlpha = 0.55 * (1 - ph); ctx.strokeStyle = col; ctx.lineWidth = 2; circ(ctx, ax, ay, (R + 2 + ph * 14) * s); ctx.stroke();
   }
   ctx.globalAlpha = 1;
 }
